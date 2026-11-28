@@ -29,18 +29,6 @@ class UserSeeder extends Seeder
             'has_whatsapp_account' => true,
         ]);
 
-        User::query()->create([
-            'reference' => Str::uuid(),
-            'name' => 'Super Admin User',
-            'email' => 'eze.raph@gmail.com',
-            'email_verified_at' => now(),
-            'password' => Hash::make('password'),
-            'phone' => '07012345678',
-            'status' => Utils::USER_STATUS_ACTIVE,
-            'role' => Utils::USER_ROLE_SUPER_ADMIN,
-            'address' => 'Jl. Raya Purworejo',
-            'has_whatsapp_account' => true,
-        ]);
 
         User::query()->create([
             'reference' => Str::uuid(),
