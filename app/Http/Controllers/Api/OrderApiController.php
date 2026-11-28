@@ -1,0 +1,381 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Order;
+use App\Services\CartService;
+use App\Services\OrderService;
+use App\Services\OrderShippingService;
+use App\Services\PaymentService;
+use App\Services\ProductService;
+use App\Utils\Utils;
+use Exception;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
+
+class OrderApiController extends Controller
+{
+    protected CartService $cartService;
+    protected OrderService $orderService;
+    protected OrderShippingService $orderShippingService;
+    protected PaymentService $paymentService;
+    protected ProductService $productService;
+
+    public function __construct(
+        CartService $cartService,
+        OrderService $orderService,
+        OrderShippingService $orderShippingService,
+        PaymentService $paymentService,
+        ProductService $productService
+    ) {
+        $this->cartService = $cartService;
+        $this->orderService = $orderService;
+        $this->orderShippingService = $orderShippingService;
+        $this->paymentService = $paymentService;
+        $this->productService = $productService;
+    }
+
+    /**
+     * List orders for the authenticated user or all orders for admins.
+     */
+    public function index(Request $request): JsonResponse
+    {
+        try {
+            $user = $request->user();
+            if (!$user) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Authentication required'
+                ], 401);
+            }
+
+            $query = $this->orderService->getOrdersQueryBasedOnUserRole($user);
+
+            if ($request->filled('search')) {
+                $query = $this->orderService->searchOrders($query, $request->input('search'));
+            }
+
+            // An order is only made once payment has been confirmed
+            if ($request->filled('payment_status')) {
+                if (strtolower((string) $request->input('payment_status')) !== 'all') {
+                    $query->where('payment_status', $request->input('payment_status'));
+                }
+            } else {
+                $query->where('payment_status', Utils::PAYMENT_STATUS_PAID);
+            }
+
+            $perPage = $request->integer('per_page', 20);
+            $orders = $query->with(['orderProducts.product', 'user', 'shipping', 'transaction'])
+                ->orderBy('created_at', 'desc')
+                ->paginate($perPage);
+
+            // Ensure shipping details are accessible directly on each order object
+            $items = collect($orders->items())->map(function ($order) {
+                if ($order->shipping) {
+                    if (empty($order->shipping_address)) {
+                        $order->shipping_address = $order->shipping->address;
+                    }
+                    if ($order->user) {
+                        if (empty($order->user->phone) && !empty($order->shipping->phone)) {
+                            $order->user->phone = $order->shipping->phone;
+                        }
+                        if (empty($order->user->name) && !empty($order->shipping->name)) {
+                            $order->user->name = $order->shipping->name;
+                        }
+                    } else {
+                        $order->user = (object)[
+                            'name' => $order->shipping->name ?: 'Customer',
+                            'phone' => $order->shipping->phone,
+                            'email' => '',
+                        ];
+                    }
+                }
+                return $order;
+            });
+
+            return response()->json([
+                'success' => true,
+                'data' => [
+                    'orders' => $items,
+                    'pagination' => [
+                        'current_page' => $orders->currentPage(),
+                        'last_page' => $orders->lastPage(),
+                        'total' => $orders->total(),
+                    ]
+                ]
+            ]);
+        } catch (Exception $e) {
+            Log::error("API Orders index error: " . $e->getMessage());
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to fetch orders',
+                'error' => $e->getMessage()
+            ], 500);
+        }
+    }
+
+    /**
+     * Get single order by reference.
+     */
+    public function show(string $reference): JsonResponse
+    {
+        try {
+            $order = Order::with(['orderProducts.product', 'user', 'transaction', 'shipping'])
+                ->where('reference', $reference)
+                ->first();
+
+            if (!$order) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Order not found'
+                ], 404);
+            }
+
+            if ($order->shipping) {
+                if (empty($order->shipping_address)) {
+                    $order->shipping_address = $order->shipping->address;
+                }
+                if ($order->user) {
+                    if (empty($order->user->phone) && !empty($order->shipping->phone)) {
+                        $order->user->phone = $order->shipping->phone;
+                    }
+                    if (empty($order->user->name) && !empty($order->shipping->name)) {
+                        $order->user->name = $order->shipping->name;
+                    }
+                } else {
+                    $order->user = (object)[
+                        'name' => $order->shipping->name ?: 'Customer',
+                        'phone' => $order->shipping->phone,
+                        'email' => '',
+                    ];
+                }
+            }
+
+            return response()->json([
+                'success' => true,
+                'data' => $order
+            ]);
+        } catch (Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to retrieve order',
+                'error' => $e->getMessage()
+            ], 500);
+        }
+    }
+
+    /**
+     * Place order.
+     */
+    public function place(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'first_name' => 'required|string|max:100',
+            'last_name' => 'required|string|max:100',
+            'email' => 'required|email',
+            'phone' => 'required|string|max:20',
+            'state' => 'required|string',
+            'lga' => 'required|string',
+            'address' => 'required|string',
+            'delivery_method' => 'nullable|string',
+            'notes' => 'nullable|string',
+        ]);
+
+        try {
+            $cartReference = $request->header('X-Cart-Reference', $request->get('cart_reference', ''));
+            $customerCart = $this->cartService->getCartItems($cartReference);
+            $rawItems = method_exists($customerCart, 'getItems') ? $customerCart->getItems() : [];
+
+            // Fallback 1: If cart is empty, check database cache for any user_cart_{userId}_* if user is authenticated
+            if (empty($rawItems) && (auth()->check() || $request->user())) {
+                $uid = auth()->id() ?? $request->user()?->id;
+                $cachedRecord = \Illuminate\Support\Facades\DB::table('cache')
+                    ->where('key', 'like', "user_cart_{$uid}_%")
+                    ->latest()
+                    ->first();
+                if ($cachedRecord) {
+                    $cachedCart = \Illuminate\Support\Facades\Cache::get($cachedRecord->key);
+                    if ($cachedCart && method_exists($cachedCart, 'getItems') && !empty($cachedCart->getItems())) {
+                        $customerCart = $cachedCart;
+                        $rawItems = $customerCart->getItems();
+                    }
+                }
+            }
+
+            // Fallback 2: Check submitted items directly in the payload from checkout
+            $submittedItems = $request->input('items', []);
+            if (empty($rawItems) && !empty($submittedItems) && is_array($submittedItems)) {
+                $itemsArray = [];
+                foreach ($submittedItems as $item) {
+                    $ref = $item['reference'] ?? ($item['product'] ?? ($item['product_reference'] ?? null));
+                    $qty = (int) ($item['quantity'] ?? 1);
+                    if ($ref && $qty > 0) {
+                        $itemsArray[$ref] = $qty;
+                    }
+                }
+
+                if (!empty($itemsArray)) {
+                    $cartProducts = $this->productService->getCartProducts($itemsArray);
+                    $calculatedTotal = $cartProducts->reduce(fn(float $total, $item) => $total + $item->getAmount(), 0);
+
+                    if ($calculatedTotal <= 0) {
+                        $products = \App\Models\Product::whereIn('reference', array_keys($itemsArray))->get();
+                        foreach ($products as $p) {
+                            $qty = $itemsArray[$p->reference] ?? 1;
+                            $calculatedTotal += ((float) $p->price) * $qty;
+                        }
+                    }
+
+                    $customerCart = new \App\Utils\CustomerCart(
+                        $itemsArray,
+                        auth()->id() ?? ($request->user()?->id ?? 0),
+                        $cartReference ?: \Illuminate\Support\Str::uuid()->toString()
+                    );
+                    $customerCart->setTotal($calculatedTotal > 0 ? $calculatedTotal : (float) $request->input('total', 0));
+                    $rawItems = $itemsArray;
+
+                    if ($cartReference) {
+                        $this->cartService->updateCartItems($itemsArray, $cartReference);
+                    }
+                }
+            }
+
+            if (empty($rawItems)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Your cart is empty'
+                ], 400);
+            }
+
+            $currentUser = $request->user();
+            if (!$currentUser) {
+                $currentUser = User::where('email', $validated['email'])->first();
+                if (!$currentUser) {
+                    $fullName = trim(($validated['first_name'] ?? '') . ' ' . ($validated['last_name'] ?? ''));
+                    $currentUser = User::create([
+                        'reference' => \Illuminate\Support\Str::uuid()->toString(),
+                        'name' => $fullName ?: 'Customer',
+                        'email' => $validated['email'],
+                        'phone' => $validated['phone'] ?? null,
+                        'password' => bcrypt(\Illuminate\Support\Str::random(16)),
+                        'status' => Utils::USER_STATUS_ACTIVE,
+                    ]);
+                }
+            }
+
+            $order = $this->orderService->placeOrder(
+                $customerCart,
+                Utils::ORDER_SOURCE_WEB,
+                Utils::TRANSACTION_TYPE_PURCHASE,
+                $currentUser->id
+            );
+
+            if (!$order) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Could not create order'
+                ], 500);
+            }
+
+            // Create shipping entry
+            $fullName = trim(($validated['first_name'] ?? '') . ' ' . ($validated['last_name'] ?? ''));
+            $shippingData = array_merge($validated, [
+                'name' => $fullName ?: ($request->input('name') ?: 'Customer'),
+                'address2' => $request->input('address2', ''),
+                'landmark' => $request->input('landmark', $validated['address'] ?? ''),
+                'additionalInfo' => $request->input('additionalInfo', $validated['notes'] ?? ''),
+            ]);
+            $this->orderShippingService->createShipping($shippingData, $order);
+
+            // Clear cart
+            $this->cartService->clearCart($cartReference);
+
+            // Initiate payment via OPay Cashier
+            $paymentResult = $this->paymentService->initiatePayment($order, [
+                'name' => $shippingData['name'],
+                'email' => $validated['email'],
+                'phone' => $validated['phone'],
+                'return_url' => $request->input('return_url'),
+                'cancel_url' => $request->input('cancel_url'),
+            ]);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Order placed successfully!',
+                'data' => [
+                    'order_reference' => $order->reference,
+                    'order_no' => $order->order_no,
+                    'total_price' => $order->total_price,
+                    'status' => $order->order_status,
+                    'payment_status' => $order->payment_status,
+                    'payment_url' => $paymentResult['payment_url'] ?? null,
+                ]
+            ]);
+        } catch (Exception $e) {
+            Log::error("API place order error: " . $e->getMessage());
+            return response()->json([
+                'success' => false,
+                'message' => 'Order placement failed: ' . $e->getMessage()
+            ], 500);
+        }
+    }
+
+    /**
+     * Update order status / fulfillment (Admin action).
+     */
+    public function updateStatus(Request $request, string $idOrRef): JsonResponse
+    {
+        try {
+            $order = Order::where('reference', $idOrRef)
+                ->orWhere('id', is_numeric($idOrRef) ? (int)$idOrRef : -1)
+                ->first();
+
+            if (!$order) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Order not found',
+                ], 404);
+            }
+
+            $validated = $request->validate([
+                'order_status' => 'nullable|string',
+                'status' => 'nullable|string',
+                'payment_status' => 'nullable|string',
+            ]);
+
+            $newStatus = $validated['order_status'] ?? ($validated['status'] ?? null);
+            if ($newStatus) {
+                $order->order_status = $newStatus;
+            }
+
+            if (!empty($validated['payment_status'])) {
+                $order->payment_status = $validated['payment_status'];
+            }
+
+            if (auth()->check()) {
+                $order->processed_by = auth()->id();
+            }
+
+            $order->save();
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Order fulfillment status updated successfully',
+                'data' => [
+                    'id' => $order->id,
+                    'reference' => $order->reference,
+                    'order_status' => $order->order_status,
+                    'payment_status' => $order->payment_status,
+                ],
+            ]);
+        } catch (Exception $e) {
+            Log::error("Failed to update order status: " . $e->getMessage());
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to update order status: ' . $e->getMessage(),
+            ], 500);
+        }
+    }
+}

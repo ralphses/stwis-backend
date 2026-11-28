@@ -1,0 +1,17 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+
+class NotificationRequest extends Model
+{
+    protected $fillable = [
+        'user_id',
+        'data',
+        'hash',
+        'used',
+        'category',
+        'channel'
+    ];
+}

@@ -1,0 +1,243 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Order;
+use App\Models\OrderProduct;
+use App\Models\Product;
+use App\Models\Transaction;
+use App\Models\User;
+use App\Utils\CustomerCart;
+use App\Utils\Payment\Amount;
+use App\Utils\Payment\Payment;
+use App\Utils\Payment\Product as PaymentProduct;
+use App\Utils\Payment\UserInfo;
+use App\Utils\Utils;
+use Exception;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+
+class OrderService
+{
+    /**
+     * Get orders query based on the user's role (admin sees all, customer sees own).
+     */
+    public function getOrdersQueryBasedOnUserRole(?User $user): Builder
+    {
+        if (!$user) {
+            return Order::query()->whereRaw('1 = 0');
+        }
+
+        $isAdmin = false;
+        if (isset($user->role) && in_array(strtolower((string) $user->role), ['admin', 'superadmin', 'super-admin', 'manager'])) {
+            $isAdmin = true;
+        } elseif (!empty($user->is_admin)) {
+            $isAdmin = true;
+        } elseif (isset($user->user_type) && strtolower((string) $user->user_type) === 'admin') {
+            $isAdmin = true;
+        }
+
+        if ($isAdmin) {
+            return Order::query();
+        }
+
+        return Order::query()->where(function (Builder $q) use ($user) {
+            $q->where('user_id', $user->id);
+            if (!empty($user->email)) {
+                $q->orWhereHas('user', function (Builder $uq) use ($user) {
+                    $uq->where('email', $user->email);
+                });
+            }
+        })->where('payment_status', Utils::PAYMENT_STATUS_PAID);
+    }
+
+    /**
+     * Search orders by order_no, reference, or customer details.
+     */
+    public function searchOrders(Builder $query, ?string $search): Builder
+    {
+        if (empty($search)) {
+            return $query;
+        }
+
+        return $query->where(function (Builder $q) use ($search) {
+            $q->where('order_no', 'like', "%{$search}%")
+                ->orWhere('reference', 'like', "%{$search}%")
+                ->orWhere('shipping_address', 'like', "%{$search}%")
+                ->orWhereHas('user', function (Builder $uq) use ($search) {
+                    $uq->where('name', 'like', "%{$search}%")
+                        ->orWhere('email', 'like', "%{$search}%")
+                        ->orWhere('phone', 'like', "%{$search}%");
+                });
+        });
+    }
+
+    /**
+     * Apply filter criteria to the orders query.
+     */
+    public function applyFilters(Builder $query, Request $request): Builder
+    {
+        if ($request->filled('status')) {
+            $query->where('order_status', $request->input('status'));
+        }
+
+        if ($request->filled('payment_status')) {
+            $query->where('payment_status', $request->input('payment_status'));
+        }
+
+        if ($request->filled('order_source')) {
+            $query->where('order_source', $request->input('order_source'));
+        }
+
+        if ($request->filled('from_date')) {
+            $query->whereDate('created_at', '>=', $request->input('from_date'));
+        }
+
+        if ($request->filled('to_date')) {
+            $query->whereDate('created_at', '<=', $request->input('to_date'));
+        }
+
+        return $query;
+    }
+
+    /**
+     * Process / update order status (admin action).
+     */
+    public function processOrder(Request $request): string
+    {
+        try {
+            $order = Order::where('reference', $request->input('reference'))->first();
+            if (!$order) {
+                return 'Order not found';
+            }
+
+            if ($request->filled('order_status')) {
+                $order->order_status = $request->input('order_status');
+            }
+
+            if ($request->filled('payment_status')) {
+                $order->payment_status = $request->input('payment_status');
+            }
+
+            if (auth()->check()) {
+                $order->processed_by = auth()->id();
+            }
+
+            $order->save();
+
+            return 'Order processed';
+        } catch (Exception $e) {
+            Log::error('OrderService processOrder error: ' . $e->getMessage());
+            return 'Failed to process order: ' . $e->getMessage();
+        }
+    }
+
+    /**
+     * Create an order from customer cart items.
+     */
+    public function placeOrder(
+        CustomerCart $customerCart,
+        string $orderSource = Utils::ORDER_SOURCE_WEB,
+        string $transactionType = Utils::TRANSACTION_TYPE_PURCHASE,
+        ?int $userId = null
+    ): ?Order {
+        return DB::transaction(function () use ($customerCart, $orderSource, $transactionType, $userId) {
+            $uid = $userId ?: ($customerCart->getUserId() ?: (auth()->id() ?? 1));
+
+            $rawItems = $customerCart->getItems();
+            if (empty($rawItems)) {
+                throw new Exception('Cannot place order: cart is empty.');
+            }
+
+            // Calculate total price
+            $totalPrice = (float) $customerCart->getTotal();
+            if ($totalPrice <= 0) {
+                foreach ($rawItems as $ref => $qty) {
+                    $p = Product::where('reference', $ref)->orWhere('id', is_numeric($ref) ? (int)$ref : -1)->first();
+                    if ($p) {
+                        $totalPrice += ((float) $p->price) * max(1, (int) $qty);
+                    }
+                }
+            }
+
+            // 1. Create Transaction record
+            $transaction = Transaction::create([
+                'type' => $transactionType,
+                'reference' => Str::uuid()->toString(),
+                'description' => "Order purchase via {$orderSource}",
+                'status' => Utils::STATUS_CREATED,
+                'payment_method' => Utils::PAYMENT_METHOD_ONLINE,
+                'amount' => $totalPrice,
+                'fee' => 0,
+                'user_id' => $uid,
+            ]);
+
+            // 2. Create Order record
+            $order = Order::create([
+                'user_id' => $uid,
+                'transaction_id' => $transaction->id,
+                'order_type' => $transactionType,
+                'description' => "Order placed via {$orderSource}",
+                'reference' => Str::uuid()->toString(),
+                'order_no' => 'ORD-' . strtoupper(Str::random(8)),
+                'order_source' => $orderSource,
+                'total_price' => $totalPrice,
+                'total_delivery_cost' => 0,
+                'order_status' => Utils::STATUS_CREATED,
+                'payment_status' => Utils::PAYMENT_STATUS_UNPAID,
+                'coupon_applied' => !empty($customerCart->getCouponsApplied()) ? json_encode($customerCart->getCouponsApplied()) : null,
+            ]);
+
+            // 3. Create OrderProduct line items
+            foreach ($rawItems as $productRef => $quantity) {
+                $product = Product::where('reference', $productRef)
+                    ->orWhere('id', is_numeric($productRef) ? (int)$productRef : -1)
+                    ->first();
+
+                if (!$product) {
+                    continue;
+                }
+
+                $qty = max(1, (int) $quantity);
+                $lineAmount = ((float) $product->price) * $qty;
+
+                OrderProduct::create([
+                    'product_id' => $product->id,
+                    'order_id' => $order->id,
+                    'quantity' => $qty,
+                    'amount' => $lineAmount,
+                    'reference' => Str::uuid()->toString(),
+                ]);
+
+                // Decrement inventory stock safely
+                if ($product->quantity > 0) {
+                    $product->decrement('quantity', min($qty, $product->quantity));
+                }
+            }
+
+            return $order;
+        });
+    }
+
+    /**
+     * Prepare payment details object for OPay checkout in legacy OrderController.
+     */
+    public function prepareOrderPaymentDetails(Order $order): Payment
+    {
+        $order->loadMissing('user');
+        $user = $order->user;
+
+        $amount = new Amount((float) $order->total_price);
+        $userInfo = new UserInfo(
+            $user->email ?? 'customer@stwisenterprise.com',
+            $user->phone ?? '08000000000',
+            $user->name ?? 'Customer'
+        );
+        $product = new PaymentProduct("Order #{$order->order_no}", $order->reference);
+
+        return new Payment($amount, $userInfo, $product);
+    }
+}

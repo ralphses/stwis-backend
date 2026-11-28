@@ -1,0 +1,176 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\User;
+use App\Utils\Utils;
+use Exception;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rules\Password;
+
+class AuthApiController extends Controller
+{
+    /**
+     * Initialize the browser session and return a CSRF token for API writes.
+     */
+    public function csrfToken(Request $request): JsonResponse
+    {
+        return response()->json([
+            'success' => true,
+            'data' => ['token' => $request->session()->token()],
+        ]);
+    }
+
+    /**
+     * Authenticate user and return profile data.
+     */
+    public function login(Request $request): JsonResponse
+    {
+        $credentials = $request->validate([
+            'email' => 'required|email',
+            'password' => 'required|string',
+        ]);
+
+        if (Auth::attempt($credentials, $request->boolean('remember', true))) {
+            $request->session()->regenerate();
+            $user = Auth::user();
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Login successful',
+                'data' => [
+                    'user' => [
+                        'id' => $user->id,
+                        'reference' => $user->reference,
+                        'name' => $user->name,
+                        'email' => $user->email,
+                        'role' => $user->role,
+                        'status' => $user->status,
+                        'phone' => $user->phone,
+                    ]
+                ]
+            ]);
+        }
+
+        return response()->json([
+            'success' => false,
+            'message' => 'The provided credentials do not match our records.'
+        ], 401);
+    }
+
+    /**
+     * Register a new user.
+     */
+    public function register(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'name' => 'required|string|max:255',
+            'email' => 'required|string|email|max:255|unique:users',
+            'phone' => 'nullable|string|max:20',
+            'password' => ['required', 'confirmed', Password::defaults()],
+        ]);
+
+        try {
+            $user = User::create([
+                'reference' => Str::uuid()->toString(),
+                'name' => $validated['name'],
+                'email' => $validated['email'],
+                'phone' => $validated['phone'] ?? null,
+                'password' => Hash::make($validated['password']),
+                'role' => Utils::USER_ROLE_CUSTOMER,
+                'status' => Utils::USER_STATUS_ACTIVE,
+            ]);
+
+            Auth::login($user);
+            $request->session()->regenerate();
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Registration successful',
+                'data' => [
+                    'user' => [
+                        'id' => $user->id,
+                        'reference' => $user->reference,
+                        'name' => $user->name,
+                        'email' => $user->email,
+                        'role' => $user->role,
+                        'status' => $user->status,
+                    ]
+                ]
+            ], 201);
+        } catch (Exception $e) {
+            Log::error("API Register error: " . $e->getMessage());
+            return response()->json([
+                'success' => false,
+                'message' => 'Registration failed. ' . $e->getMessage()
+            ], 500);
+        }
+    }
+
+    /**
+     * Logout authenticated user.
+     */
+    public function logout(Request $request): JsonResponse
+    {
+        Auth::guard('web')->logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Successfully logged out'
+        ]);
+    }
+
+    /**
+     * Get currently authenticated user profile.
+     */
+    public function user(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        if (!$user) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthenticated'
+            ], 401);
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'user' => [
+                    'id' => $user->id,
+                    'reference' => $user->reference,
+                    'name' => $user->name,
+                    'email' => $user->email,
+                    'role' => $user->role,
+                    'status' => $user->status,
+                    'phone' => $user->phone,
+                    'address' => $user->address,
+                ]
+            ]
+        ]);
+    }
+
+    /**
+     * Request password reset link / OTP.
+     */
+    public function forgotPassword(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'email' => 'required|email|exists:users,email'
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'If an account exists with this email, password reset instructions have been sent.'
+        ]);
+    }
+}

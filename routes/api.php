@@ -1,0 +1,144 @@
+<?php
+
+use App\Http\Controllers\Api\AuthApiController;
+use App\Http\Controllers\Api\CartApiController;
+use App\Http\Controllers\Api\CheckoutApiController;
+use App\Http\Controllers\Api\OrderApiController;
+use App\Http\Controllers\Api\PaymentApiController;
+use App\Http\Controllers\Api\ShopApiController;
+use App\Http\Controllers\Api\SiteApiController;
+use App\Http\Controllers\Api\AdminProductApiController;
+use App\Http\Controllers\Api\UserApiController;
+use App\Http\Controllers\Api\TransactionApiController;
+use App\Http\Controllers\Api\CategoryApiController;
+use App\Http\Controllers\Api\CouponApiController;
+use App\Http\Controllers\Api\ReviewApiController;
+use App\Http\Controllers\Api\PartnerApiController;
+use Illuminate\Support\Facades\Route;
+
+/*
+|--------------------------------------------------------------------------
+| API Routes for STWIS Web Application
+|--------------------------------------------------------------------------
+|
+| These routes are loaded by the RouteServiceProvider / bootstrap/app.php
+| and are assigned the "api" middleware group.
+|
+*/
+
+// Public Storefront & General Routes
+Route::get('/home', [SiteApiController::class, 'home'])->name('api.home');
+Route::post('/newsletter', [SiteApiController::class, 'newsletter'])->name('api.newsletter');
+
+// Public Catalog Routes
+Route::prefix('shop')->group(function () {
+    Route::get('/', [ShopApiController::class, 'index'])->name('api.shop.index');
+    Route::get('/categories', [ShopApiController::class, 'categories'])->name('api.shop.categories');
+    Route::get('/categories/{reference}/sub-categories', [ShopApiController::class, 'subCategories'])->name('api.shop.subcategories');
+    Route::get('/products/{reference}', [ShopApiController::class, 'product'])->name('api.shop.product');
+});
+
+// Cart Routes
+Route::prefix('cart')->group(function () {
+    Route::get('/', [CartApiController::class, 'index'])->name('api.cart.index');
+    Route::post('/add', [CartApiController::class, 'add'])->name('api.cart.add');
+    Route::put('/update', [CartApiController::class, 'update'])->name('api.cart.update');
+    Route::delete('/remove', [CartApiController::class, 'remove'])->name('api.cart.remove');
+    Route::post('/clear', [CartApiController::class, 'clear'])->name('api.cart.clear');
+    Route::post('/coupon', [CartApiController::class, 'coupon'])->name('api.cart.coupon');
+});
+
+// Checkout Routes
+Route::prefix('checkout')->group(function () {
+    Route::get('/states', [CheckoutApiController::class, 'states'])->name('api.checkout.states');
+    Route::get('/state-lgas', [CheckoutApiController::class, 'stateLgas'])->name('api.checkout.statelgas');
+    Route::get('/summary', [CheckoutApiController::class, 'summary'])->name('api.checkout.summary');
+});
+
+// Orders
+Route::prefix('orders')->group(function () {
+    Route::get('/', [OrderApiController::class, 'index'])->name('api.orders.index');
+    Route::post('/', [OrderApiController::class, 'place'])->name('api.orders.place');
+    Route::get('/{reference}', [OrderApiController::class, 'show'])->name('api.orders.show');
+    Route::put('/{reference}/status', [OrderApiController::class, 'updateStatus'])->name('api.orders.updateStatus');
+    Route::put('/{reference}', [OrderApiController::class, 'updateStatus'])->name('api.orders.update');
+});
+
+// Payments
+Route::prefix('payment')->group(function () {
+    Route::post('/initiate/{reference}', [PaymentApiController::class, 'initiate'])->name('api.payment.initiate');
+    Route::get('/status/{reference}', [PaymentApiController::class, 'status'])->name('api.payment.status');
+    Route::post('/webhook', [PaymentApiController::class, 'webhook'])->name('api.payment.webhook');
+});
+
+// Authentication Routes
+Route::prefix('auth')->group(function () {
+    Route::get('/csrf', [AuthApiController::class, 'csrfToken'])->name('api.auth.csrf');
+    Route::post('/register', [AuthApiController::class, 'register'])->name('api.auth.register');
+    Route::post('/login', [AuthApiController::class, 'login'])->name('api.auth.login');
+    Route::post('/logout', [AuthApiController::class, 'logout'])->middleware('auth')->name('api.auth.logout');
+    Route::get('/user', [AuthApiController::class, 'user'])->middleware('auth')->name('api.auth.user');
+    Route::post('/forgot-password', [AuthApiController::class, 'forgotPassword'])->name('api.auth.forgotPassword');
+});
+
+// User Orders Route (accessible with token, session or header verification)
+Route::get('/user/orders', [OrderApiController::class, 'index'])->middleware('auth')->name('api.user.orders');
+
+// Authenticated User Routes
+Route::prefix('user')->middleware('auth')->group(function () {
+    Route::put('/profile', [UserApiController::class, 'updateProfile'])->name('api.user.profile.update');
+    Route::put('/password', [UserApiController::class, 'updatePassword'])->name('api.user.password.update');
+    Route::get('/support', [UserApiController::class, 'supportTickets'])->name('api.user.support');
+    Route::post('/support', [UserApiController::class, 'createTicket'])->name('api.user.support.create');
+});
+
+// Admin Users & Products Routes
+Route::prefix('admin')->middleware(['auth', \App\Http\Middleware\EnsureAdmin::class])->group(function () {
+    Route::get('/orders', [OrderApiController::class, 'index'])->name('api.admin.orders.index');
+    Route::put('/orders/{reference}/status', [OrderApiController::class, 'updateStatus'])->name('api.admin.orders.updateStatus');
+    Route::put('/orders/{reference}', [OrderApiController::class, 'updateStatus'])->name('api.admin.orders.update');
+    Route::get('/users', [UserApiController::class, 'index'])->name('api.admin.users');
+    Route::put('/users/{reference}', [UserApiController::class, 'updateUser'])->name('api.admin.users.update');
+    Route::put('/users/{reference}/status', [UserApiController::class, 'toggleStatus'])->name('api.admin.users.status');
+
+    // Admin Transactions
+    Route::get('/transactions', [TransactionApiController::class, 'index'])->name('api.admin.transactions');
+
+    // Admin Categories & Subcategories
+    Route::get('/categories', [CategoryApiController::class, 'index'])->name('api.admin.categories.index');
+    Route::post('/categories', [CategoryApiController::class, 'storeCategory'])->name('api.admin.categories.store');
+    Route::delete('/categories/{reference}', [CategoryApiController::class, 'deleteCategory'])->name('api.admin.categories.destroy');
+    Route::post('/subcategories', [CategoryApiController::class, 'storeSubcategory'])->name('api.admin.subcategories.store');
+    Route::delete('/subcategories/{reference}', [CategoryApiController::class, 'deleteSubcategory'])->name('api.admin.subcategories.destroy');
+
+    // Admin Coupons
+    Route::get('/coupons', [CouponApiController::class, 'index'])->name('api.admin.coupons.index');
+    Route::post('/coupons', [CouponApiController::class, 'store'])->name('api.admin.coupons.store');
+    Route::put('/coupons/{reference}/status', [CouponApiController::class, 'toggleStatus'])->name('api.admin.coupons.status');
+    Route::delete('/coupons/{reference}', [CouponApiController::class, 'destroy'])->name('api.admin.coupons.destroy');
+
+    // Admin Products Catalog
+    Route::get('/products', [AdminProductApiController::class, 'index'])->name('api.admin.products');
+    Route::post('/products', [AdminProductApiController::class, 'store'])->name('api.admin.products.store');
+    Route::put('/products/{reference}', [AdminProductApiController::class, 'update'])->name('api.admin.products.update');
+    Route::delete('/products/{reference}', [AdminProductApiController::class, 'destroy'])->name('api.admin.products.destroy');
+
+    // Admin Reviews Moderation
+    Route::get('/reviews', [ReviewApiController::class, 'index'])->name('api.admin.reviews.index');
+    Route::delete('/reviews/{reference}', [ReviewApiController::class, 'destroy'])->name('api.admin.reviews.destroy');
+
+    // Admin Business Partners
+    Route::get('/partners', [PartnerApiController::class, 'index'])->name('api.admin.partners.index');
+    Route::put('/partners/{reference}', [PartnerApiController::class, 'updateStatus'])->name('api.admin.partners.update');
+});
+
+// Public Customer Reviews & Storefront Submissions
+Route::get('/reviews', [ReviewApiController::class, 'index'])->name('api.reviews.index');
+Route::post('/reviews', [ReviewApiController::class, 'store'])->name('api.reviews.store');
+Route::delete('/reviews/{reference}', [ReviewApiController::class, 'destroy'])->name('api.reviews.destroy');
+
+// Public Partner Application Submissions
+Route::post('/partners/add', [PartnerApiController::class, 'store'])->name('api.partners.store');
+
+
+
