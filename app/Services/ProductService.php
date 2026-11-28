@@ -240,10 +240,14 @@ class ProductService
     public function getBestSellingProducts(int $quantity = 10): Collection
     {
         return Product::query()
-            ->select('products.*', DB::raw('SUM(order_products.quantity) as total_sold'))
-            ->join('order_products', 'products.id', '=', 'order_products.product_id')
-            ->groupBy('products.id')
-            ->orderBy('total_sold', 'desc') // Highest sales first
+            ->select('products.*')
+            ->selectSub(function ($query) {
+                $query->from('order_products')
+                    ->selectRaw('COALESCE(SUM(quantity), 0)')
+                    ->whereColumn('order_products.product_id', 'products.id');
+            }, 'total_sold')
+            ->where('products.active', true)
+            ->orderByDesc('total_sold') // Highest sales first
             ->take($quantity) // Limit to 10 products
             ->get();
 
