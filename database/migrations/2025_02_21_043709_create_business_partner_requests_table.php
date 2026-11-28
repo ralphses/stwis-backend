@@ -25,8 +25,17 @@ return new class extends Migration
         // Pivot table for product categories
         Schema::create('business_partner_request_category', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('business_partner_request_id')->constrained()->onDelete('cascade');
-            $table->foreignId('product_category_id')->constrained()->onDelete('cascade');
+            $table->foreignId('business_partner_request_id');
+            $table->foreign('business_partner_request_id', 'bpr_category_request_fk')
+                ->references('id')
+                ->on('business_partner_requests')
+                ->onDelete('cascade');
+
+            $table->foreignId('product_category_id');
+            $table->foreign('product_category_id', 'bpr_category_product_fk')
+                ->references('id')
+                ->on('product_categories')
+                ->onDelete('cascade');
         });
     }
 
