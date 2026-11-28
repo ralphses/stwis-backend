@@ -5,16 +5,23 @@ namespace App\Services;
 use Cloudinary\Cloudinary;
 use Cloudinary\Configuration\Configuration;
 use Exception;
+use InvalidArgumentException;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 class MediaService
 {
-    public function saveImage($base64ImageData, $uniqueCode)
+    public function saveImage($base64ImageData, $uniqueCode): string
     {
-        $localPath = $this->saveImageLocally($base64ImageData, $uniqueCode);
+        [$localPath, $publicUrl, $diskPath] = $this->saveImageLocally($base64ImageData, $uniqueCode);
+
         try {
-            // Upload the base64 image data to Cloudinary
+            // Cloudinary is optional. When configured, use its HTTPS URL.
+            if (!env('CLOUDINARY_CLOUD_NAME') || !env('CLOUDINARY_API_KEY') || !env('CLOUDINARY_API_SECRET')) {
+                return $publicUrl;
+            }
+
             $config = Configuration::instance([
                 'cloud' => [
                     'cloud_name' => env('CLOUDINARY_CLOUD_NAME'),
@@ -28,32 +35,60 @@ class MediaService
             $cloudinary = new Cloudinary($config);
             $response = $cloudinary->uploadApi()->upload($localPath);
 
-            if ($response->headers['Status'][0] == "200 OK") {
-                Storage::delete($localPath);
-            }
-            return json_decode(json_encode($response))->url;
+            $responseData = json_decode(json_encode($response), true);
+            $cloudinaryUrl = $responseData['secure_url'] ?? $responseData['url'] ?? null;
 
+            if ($cloudinaryUrl) {
+                Storage::disk('public')->delete($diskPath);
+                return $cloudinaryUrl;
+            }
+
+            Log::warning('Cloudinary upload returned no URL; using local public storage.', [
+                'unique_code' => $uniqueCode,
+            ]);
         } catch (Exception $e) {
-            Log::error($e->getMessage());
-            return  $localPath;
+            Log::warning('Cloudinary upload failed; using local public storage.', [
+                'unique_code' => $uniqueCode,
+                'error' => $e->getMessage(),
+            ]);
         }
+
+        // Never save an absolute server filesystem path in the database.
+        return $publicUrl;
     }
 
-    private function saveImageLocally($base64ImageData, $uniqueCode): string
+    /**
+     * @return array{0: string, 1: string, 2: string}
+     */
+    private function saveImageLocally($base64ImageData, $uniqueCode): array
     {
-        // Extract the file extension (assuming it's a jpeg image)
+        if (!is_string($base64ImageData) || trim($base64ImageData) === '') {
+            throw new InvalidArgumentException('Image data is empty.');
+        }
+
         $extension = 'jpg';
+        $encoded = trim($base64ImageData);
 
-        // Generate a unique filename
-        $filename = 'image_' . $uniqueCode . '.' . $extension;
+        if (preg_match('/^data:image\/([a-zA-Z0-9.+-]+);base64,/', $encoded, $matches)) {
+            $extension = strtolower($matches[1]) === 'jpeg' ? 'jpg' : strtolower($matches[1]);
+            $encoded = substr($encoded, strpos($encoded, ',') + 1);
+        }
 
-        // Save the image to the storage disk (you can use the 'public' disk or configure your own disk)
-        Storage::disk('public')->put($filename, base64_decode(str_replace("data:image/jpeg;base64,", "", $base64ImageData)));
+        $binary = base64_decode($encoded, true);
+        if ($binary === false) {
+            throw new InvalidArgumentException('Invalid base64 image data.');
+        }
 
-        // Return the path or URL to the saved image
-        // Change this according to your storage configuration
+        $safeCode = trim(preg_replace('/[^A-Za-z0-9_-]+/', '-', $uniqueCode), '-');
+        $diskPath = 'products/image_' . ($safeCode ?: Str::random(12)) . '.' . $extension;
 
-        return storage_path('app/public/') . $filename;
+        Storage::disk('public')->put($diskPath, $binary);
+
+        return [
+            storage_path('app/public/' . $diskPath),
+            Storage::disk('public')->url($diskPath),
+            $diskPath,
+        ];
     }
 
 }

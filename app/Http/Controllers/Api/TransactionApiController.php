@@ -108,7 +108,7 @@ class TransactionApiController extends Controller
         } catch (Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to retrieve transactions: ' . $e->getMessage()
+                'message' => 'Failed to retrieve transactions.'
             ], 500);
         }
     }

@@ -11,6 +11,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Password as PasswordFacade;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
 
@@ -40,6 +41,14 @@ class AuthApiController extends Controller
         if (Auth::attempt($credentials, $request->boolean('remember', true))) {
             $request->session()->regenerate();
             $user = Auth::user();
+
+            if ($user->status && $user->status !== Utils::USER_STATUS_ACTIVE) {
+                Auth::logout();
+                return response()->json([
+                    'success' => false,
+                    'message' => 'This account is inactive.'
+                ], 403);
+            }
 
             return response()->json([
                 'success' => true,
@@ -108,7 +117,7 @@ class AuthApiController extends Controller
             Log::error("API Register error: " . $e->getMessage());
             return response()->json([
                 'success' => false,
-                'message' => 'Registration failed. ' . $e->getMessage()
+                'message' => 'Registration failed.'
             ], 500);
         }
     }
@@ -164,9 +173,10 @@ class AuthApiController extends Controller
      */
     public function forgotPassword(Request $request): JsonResponse
     {
-        $validated = $request->validate([
-            'email' => 'required|email|exists:users,email'
-        ]);
+        $validated = $request->validate(['email' => 'required|email|max:255']);
+
+        // Always return the same response to prevent account enumeration.
+        PasswordFacade::sendResetLink(['email' => $validated['email']]);
 
         return response()->json([
             'success' => true,

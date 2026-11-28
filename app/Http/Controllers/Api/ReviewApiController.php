@@ -139,7 +139,7 @@ class ReviewApiController extends Controller
         } catch (Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to load reviews: ' . $e->getMessage()
+                'message' => 'Failed to load reviews.'
             ], 500);
         }
     }
@@ -223,7 +223,7 @@ class ReviewApiController extends Controller
         } catch (Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to submit review: ' . $e->getMessage()
+                'message' => 'Failed to submit review.'
             ], 500);
         }
     }
@@ -267,7 +267,7 @@ class ReviewApiController extends Controller
         } catch (Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to delete review: ' . $e->getMessage()
+                'message' => 'Failed to delete review.'
             ], 500);
         }
     }

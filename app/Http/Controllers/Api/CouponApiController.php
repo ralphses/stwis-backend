@@ -39,7 +39,7 @@ class CouponApiController extends Controller
         } catch (Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to retrieve coupons: ' . $e->getMessage()
+                'message' => 'Failed to retrieve coupons.'
             ], 500);
         }
     }
@@ -75,7 +75,7 @@ class CouponApiController extends Controller
         } catch (Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to create coupon: ' . $e->getMessage()
+                'message' => 'Failed to create coupon.'
             ], 500);
         }
     }
@@ -113,7 +113,7 @@ class CouponApiController extends Controller
         } catch (Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to update coupon status: ' . $e->getMessage()
+                'message' => 'Failed to update coupon status.'
             ], 500);
         }
     }
@@ -141,7 +141,7 @@ class CouponApiController extends Controller
         } catch (Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to delete coupon: ' . $e->getMessage()
+                'message' => 'Failed to delete coupon.'
             ], 500);
         }
     }

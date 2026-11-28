@@ -32,7 +32,7 @@ class CategoryApiController extends Controller
         } catch (Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to load categories: ' . $e->getMessage()
+                'message' => 'Failed to load categories.'
             ], 500);
         }
     }
@@ -86,7 +86,7 @@ class CategoryApiController extends Controller
         } catch (Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to create category: ' . $e->getMessage()
+                'message' => 'Failed to create category.'
             ], 500);
         }
     }
@@ -133,7 +133,7 @@ class CategoryApiController extends Controller
         } catch (Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to add subcategory: ' . $e->getMessage()
+                'message' => 'Failed to add subcategory.'
             ], 500);
         }
     }
@@ -162,7 +162,7 @@ class CategoryApiController extends Controller
         } catch (Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to delete category: ' . $e->getMessage()
+                'message' => 'Failed to delete category.'
             ], 500);
         }
     }
@@ -190,7 +190,7 @@ class CategoryApiController extends Controller
         } catch (Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to delete subcategory: ' . $e->getMessage()
+                'message' => 'Failed to delete subcategory.'
             ], 500);
         }
     }

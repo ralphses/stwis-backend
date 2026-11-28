@@ -33,12 +33,23 @@ class PasswordResetLinkController extends Controller
 
     public function handle(Request $request): RedirectResponse
     {
-        $data = $request->validate(['email_or_phone' => 'required']);
+        $data = $request->validate([
+            'email_or_phone' => 'nullable|required_without:email',
+            'email' => 'nullable|email|required_without:email_or_phone',
+        ]);
+        $identifier = $data['email_or_phone'] ?? $data['email'];
+
+        if (filter_var($identifier, FILTER_VALIDATE_EMAIL)) {
+            Password::sendResetLink(['email' => $identifier]);
+
+            return back()->with('success', 'If an account exists, reset instructions have been sent.');
+        }
+
         $user = $this->userService->getUserByEmail($data['email_or_phone']) ??
             $this->userService->findUserByPhone($data['email_or_phone']);
 
         if(!$user) {
-            return back()->withErrors(['email_or_phone' => 'No record found for provided email or phone number']);
+            return back()->with('success', 'If an account exists, reset instructions have been sent.');
         }
 
         PasswordResetEvent::dispatch($user, $data['email_or_phone']);

@@ -41,16 +41,12 @@ class PasswordResetEventListener
         $userPreferredChannel = $user->preferred_notification_channel;
         $token = $this->authService->create($user, $event->getIdentifier());
 
-        Log::info("Token created: " . $token);
-
         // Handle notification based on the specified channel
         if ($userPreferredChannel === Utils::NOTIFICATION_CHANNEL_EMAIL) {
             $this->sendEmailNotification($user, Crypt::encrypt($token));
-            Log::info("Email sent : " . $token);
 
         } else {
             $this->sendSmsNotification($user, $token);
-            Log::info("SMS sent : " . $token);
         }
     }
 
@@ -68,15 +64,13 @@ class PasswordResetEventListener
 
         $user->notify(new AccountUpdateConfirmation($message, $user->phone));
 
-        Log::info("SMS notification sent with OTP $otp to $user->phone.");
+        Log::info('Password reset notification sent via SMS.');
     }
 
     private function generateSMSMessage(User $user, mixed $otp): string
     {
         $sep = '_';
         Cache::put("otp$sep$otp", $user->phone, now()->addMinutes(11));
-
-        Log::info("Otp: " . $otp);
 
         return
             "Your OTP is: $otp.

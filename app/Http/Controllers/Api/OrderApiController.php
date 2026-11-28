@@ -111,7 +111,6 @@ class OrderApiController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to fetch orders',
-                'error' => $e->getMessage()
             ], 500);
         }
     }
@@ -131,6 +130,12 @@ class OrderApiController extends Controller
                     'success' => false,
                     'message' => 'Order not found'
                 ], 404);
+            }
+
+            $user = request()->user();
+            if (!$user || (!in_array($user->role, [Utils::USER_ROLE_ADMIN, Utils::USER_ROLE_SUPER_ADMIN], true)
+                && (int) $order->user_id !== (int) $user->id)) {
+                return response()->json(['success' => false, 'message' => 'Forbidden'], 403);
             }
 
             if ($order->shipping) {
@@ -161,7 +166,6 @@ class OrderApiController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to retrieve order',
-                'error' => $e->getMessage()
             ], 500);
         }
     }
@@ -180,7 +184,12 @@ class OrderApiController extends Controller
             'lga' => 'required|string',
             'address' => 'required|string',
             'delivery_method' => 'nullable|string',
-            'notes' => 'nullable|string',
+            'notes' => 'nullable|string|max:1000',
+            'items' => 'nullable|array|max:50',
+            'items.*.reference' => 'nullable|string|max:191',
+            'items.*.product' => 'nullable|string|max:191',
+            'items.*.product_reference' => 'nullable|string|max:191',
+            'items.*.quantity' => 'nullable|integer|min:1|max:100',
         ]);
 
         try {
@@ -233,7 +242,7 @@ class OrderApiController extends Controller
                         auth()->id() ?? ($request->user()?->id ?? 0),
                         $cartReference ?: \Illuminate\Support\Str::uuid()->toString()
                     );
-                    $customerCart->setTotal($calculatedTotal > 0 ? $calculatedTotal : (float) $request->input('total', 0));
+                    $customerCart->setTotal($calculatedTotal);
                     $rawItems = $itemsArray;
 
                     if ($cartReference) {
@@ -252,17 +261,23 @@ class OrderApiController extends Controller
             $currentUser = $request->user();
             if (!$currentUser) {
                 $currentUser = User::where('email', $validated['email'])->first();
-                if (!$currentUser) {
-                    $fullName = trim(($validated['first_name'] ?? '') . ' ' . ($validated['last_name'] ?? ''));
-                    $currentUser = User::create([
-                        'reference' => \Illuminate\Support\Str::uuid()->toString(),
-                        'name' => $fullName ?: 'Customer',
-                        'email' => $validated['email'],
-                        'phone' => $validated['phone'] ?? null,
-                        'password' => bcrypt(\Illuminate\Support\Str::random(16)),
-                        'status' => Utils::USER_STATUS_ACTIVE,
-                    ]);
+                if ($currentUser) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Please sign in before ordering with this email address.'
+                    ], 409);
                 }
+
+                $fullName = trim(($validated['first_name'] ?? '') . ' ' . ($validated['last_name'] ?? ''));
+                $currentUser = User::create([
+                    'reference' => \Illuminate\Support\Str::uuid()->toString(),
+                    'name' => $fullName ?: 'Customer',
+                    'email' => $validated['email'],
+                    'phone' => $validated['phone'] ?? null,
+                    'password' => bcrypt(\Illuminate\Support\Str::random(32)),
+                    'role' => Utils::USER_ROLE_CUSTOMER,
+                    'status' => Utils::USER_STATUS_ACTIVE,
+                ]);
             }
 
             $order = $this->orderService->placeOrder(
@@ -297,8 +312,6 @@ class OrderApiController extends Controller
                 'name' => $shippingData['name'],
                 'email' => $validated['email'],
                 'phone' => $validated['phone'],
-                'return_url' => $request->input('return_url'),
-                'cancel_url' => $request->input('cancel_url'),
             ]);
 
             return response()->json([
@@ -317,7 +330,7 @@ class OrderApiController extends Controller
             Log::error("API place order error: " . $e->getMessage());
             return response()->json([
                 'success' => false,
-                'message' => 'Order placement failed: ' . $e->getMessage()
+                    'message' => 'Order placement failed.'
             ], 500);
         }
     }
@@ -340,10 +353,15 @@ class OrderApiController extends Controller
             }
 
             $validated = $request->validate([
-                'order_status' => 'nullable|string',
-                'status' => 'nullable|string',
-                'payment_status' => 'nullable|string',
+                'order_status' => 'nullable|string|in:CREATED,PENDING,COMPLETED,DELIVERED,CANCELED',
+                'status' => 'nullable|string|in:CREATED,PENDING,COMPLETED,DELIVERED,CANCELED',
+                'payment_status' => 'nullable|string|in:paid,unpaid',
             ]);
+
+            if (!empty($validated['payment_status'])
+                && auth()->user()?->role !== Utils::USER_ROLE_SUPER_ADMIN) {
+                return response()->json(['success' => false, 'message' => 'Only a Super Admin may change payment status.'], 403);
+            }
 
             $newStatus = $validated['order_status'] ?? ($validated['status'] ?? null);
             if ($newStatus) {
@@ -374,7 +392,7 @@ class OrderApiController extends Controller
             Log::error("Failed to update order status: " . $e->getMessage());
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to update order status: ' . $e->getMessage(),
+                'message' => 'Failed to update order status.',
             ], 500);
         }
     }

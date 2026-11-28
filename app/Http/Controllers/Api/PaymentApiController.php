@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Services\PaymentService;
+use App\Utils\Utils;
 use Exception;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -40,7 +41,11 @@ class PaymentApiController extends Controller
                 ], 404);
             }
 
-            $result = $this->paymentService->initiatePayment($order, $request->all());
+            if (!$this->canAccessOrder($request, $order)) {
+                return response()->json(['success' => false, 'message' => 'Forbidden'], 403);
+            }
+
+            $result = $this->paymentService->initiatePayment($order);
 
             if ($result['success']) {
                 return response()->json([
@@ -64,7 +69,7 @@ class PaymentApiController extends Controller
             Log::error("API payment initiation error: " . $e->getMessage());
             return response()->json([
                 'success' => false,
-                'message' => 'Payment error: ' . $e->getMessage(),
+                'message' => 'Payment could not be initialized.',
             ], 500);
         }
     }
@@ -90,6 +95,10 @@ class PaymentApiController extends Controller
                 ], 404);
             }
 
+            if (!$this->canAccessOrder($request, $order)) {
+                return response()->json(['success' => false, 'message' => 'Forbidden'], 403);
+            }
+
             $result = $this->paymentService->verifyPaymentStatus($order);
 
             return response()->json([
@@ -108,7 +117,7 @@ class PaymentApiController extends Controller
             Log::error("API payment status error: " . $e->getMessage());
             return response()->json([
                 'success' => false,
-                'message' => 'Verification error: ' . $e->getMessage(),
+                'message' => 'Payment verification failed.',
             ], 500);
         }
     }
@@ -128,8 +137,22 @@ class PaymentApiController extends Controller
             Log::error("Payment webhook error: " . $e->getMessage());
             return response()->json([
                 'success' => false,
-                'message' => $e->getMessage(),
+                'message' => 'Webhook processing failed.',
             ], 500);
         }
+    }
+
+    private function canAccessOrder(Request $request, Order $order): bool
+    {
+        $user = $request->user();
+        if (!$user) {
+            return false;
+        }
+
+        if (in_array($user->role, [Utils::USER_ROLE_ADMIN, Utils::USER_ROLE_SUPER_ADMIN], true)) {
+            return true;
+        }
+
+        return (int) $order->user_id === (int) $user->id;
     }
 }

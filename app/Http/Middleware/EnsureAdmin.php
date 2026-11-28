@@ -13,7 +13,9 @@ class EnsureAdmin
     {
         $user = $request->user();
 
-        if (!$user || !in_array($user->role, [Utils::USER_ROLE_ADMIN, Utils::USER_ROLE_SUPER_ADMIN], true)) {
+        if (!$user
+            || $user->status !== Utils::USER_STATUS_ACTIVE
+            || !in_array($user->role, [Utils::USER_ROLE_ADMIN, Utils::USER_ROLE_SUPER_ADMIN], true)) {
             abort(403, 'Administrator access required.');
         }
 

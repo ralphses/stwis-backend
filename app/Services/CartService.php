@@ -33,8 +33,8 @@ class CartService
      */
     protected function getUserCart(string $cartReference = ""): CustomerCart
     {
-        $key = empty($cartReference) ? $this->getCartKey() : $cartReference;
-        return Cache::get($key, new CustomerCart([], auth()->id() ?? 0, Str::uuid()->toString()));
+        $key = $this->getCartKey();
+        return Cache::get($key, new CustomerCart([], auth()->id() ?? 0, $key));
     }
 
     /**
@@ -97,8 +97,7 @@ class CartService
      */
     public function clearCart(string $cartReference = ""): void
     {
-        $key = empty($cartReference) ? $this->getCartKey() : $cartReference;
-        Cache::forget($key);
+        Cache::forget($this->getCartKey());
     }
 
 
@@ -129,7 +128,7 @@ class CartService
      */
     private function saveCart(CustomerCart $cart, string $cartReference = ""): void
     {
-        $key = empty($cartReference) ? $this->getCartKey() : $cartReference;
+        $key = $this->getCartKey();
         Cache::put($key, $cart, now()->addDays(30));
     }
 

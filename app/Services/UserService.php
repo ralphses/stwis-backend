@@ -255,8 +255,10 @@ class UserService
             'reference' => Str::uuid()->toString(),
             'name' => $validatedData['name'],
             'email' => $validatedData['email'],
-            'phone' => $validatedData['phone'],
+            'phone' => $validatedData['phone'] ?? null,
             'password' => Hash::make($validatedData['password']),
+            'status' => Utils::USER_STATUS_ACTIVE,
+            'role' => Utils::USER_ROLE_CUSTOMER,
         ]);
     }
 

@@ -103,7 +103,7 @@ class AdminProductApiController extends Controller
         } catch (Throwable $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to fetch admin products: ' . $e->getMessage()
+                'message' => 'Failed to fetch admin products.'
             ], 500);
         }
     }
@@ -121,8 +121,8 @@ class AdminProductApiController extends Controller
                 'quantity' => 'nullable|integer|min:0',
                 'category' => 'nullable|string',
                 'category_id' => 'nullable|integer',
-                'main_image_url' => 'nullable|string',
-                'images' => 'nullable|array',
+                'main_image_url' => 'nullable|string|max:12288',
+                'images' => 'nullable|array|max:10',
                 'specifications' => 'nullable',
                 'featured' => 'nullable|boolean',
                 'is_deal' => 'nullable|boolean',
@@ -267,7 +267,7 @@ class AdminProductApiController extends Controller
             \Illuminate\Support\Facades\Log::error("Product store error: " . $e->getMessage() . "\n" . $e->getTraceAsString());
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to save product: ' . $e->getMessage()
+                'message' => 'Failed to save product.'
             ], 500);
         }
     }
@@ -387,7 +387,7 @@ class AdminProductApiController extends Controller
         } catch (Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to update product: ' . $e->getMessage()
+                'message' => 'Failed to update product.'
             ], 500);
         }
     }
@@ -412,7 +412,7 @@ class AdminProductApiController extends Controller
         } catch (Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to delete product: ' . $e->getMessage()
+                'message' => 'Failed to delete product.'
             ], 500);
         }
     }

@@ -76,7 +76,7 @@ class SiteApiController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to load home page data',
-                'error' => $e->getMessage()
+                'message' => 'Unable to load site data.'
             ], 500);
         }
     }

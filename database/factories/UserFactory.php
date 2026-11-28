@@ -43,13 +43,7 @@ class UserFactory extends Factory
                     Utils::NOTIFICATION_CHANNEL_SMS
                 ]
             ),
-            'status' => fake()->randomElement(
-                [
-                    Utils::USER_STATUS_ACTIVE,
-                    Utils::USER_STATUS_INACTIVE,
-                    Utils::USER_STATUS_DELETED
-                ]
-            ),
+            'status' => Utils::USER_STATUS_ACTIVE,
             'role' => fake()->randomElement(
                 [
                     Utils::USER_ROLE_SUPER_ADMIN,

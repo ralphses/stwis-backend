@@ -76,7 +76,10 @@ class PaymentService
                 ],
             ];
 
-            Log::info("Initiating OPay payment for order {$order->reference}", ['payload' => $payload]);
+            Log::info("Initiating OPay payment for order {$order->reference}", [
+                'amount' => $totalAmountKobo,
+                'merchant_id_present' => $this->merchantId !== '',
+            ]);
 
             $response = Http::withHeaders([
                 'Content-Type' => 'application/json',
@@ -109,7 +112,7 @@ class PaymentService
             Log::error("Payment initialization exception: " . $e->getMessage());
             return [
                 'success' => false,
-                'message' => $e->getMessage(),
+                'message' => 'Unable to initialize payment at this time.',
                 'payment_url' => null,
             ];
         }
@@ -124,6 +127,15 @@ class PaymentService
     public function verifyPaymentStatus(Order $order): array
     {
         try {
+            if ($this->secretKey === '' || $this->merchantId === '') {
+                Log::error('Payment verification is not configured.');
+                return [
+                    'success' => false,
+                    'status' => 'error',
+                    'message' => 'Payment verification is unavailable.',
+                ];
+            }
+
             // If already marked as paid locally, return current status
             if ($order->payment_status === Utils::PAYMENT_STATUS_PAID) {
                 return [
@@ -150,7 +162,10 @@ class PaymentService
             ])->timeout(15)->withBody($jsonBody, 'application/json')->post($this->statusUrl);
 
             $data = $response->json();
-            Log::info("OPay status verification result for {$order->reference}", ['response' => $data]);
+            Log::info("OPay status verification completed for {$order->reference}", [
+                'code' => $data['code'] ?? null,
+                'status' => $data['data']['status'] ?? null,
+            ]);
 
             if ($response->successful() && isset($data['code']) && $data['code'] === '00000') {
                 $opayStatus = strtoupper($data['data']['status'] ?? 'INITIAL');
@@ -191,7 +206,7 @@ class PaymentService
             return [
                 'success' => false,
                 'status' => 'error',
-                'message' => $e->getMessage(),
+                'message' => 'Unable to verify payment at this time.',
             ];
         }
     }
@@ -224,10 +239,27 @@ class PaymentService
      */
     public function processWebhook(Request $request): array
     {
-        $payload = $request->all();
-        Log::info("Received OPay Webhook payload", ['payload' => $payload]);
+        $merchantId = (string) $request->header('merchantId', '');
+        if (!$merchantId || !hash_equals((string) $this->merchantId, $merchantId)) {
+            Log::warning('Rejected payment webhook with invalid merchant ID.');
+            throw new Exception('Invalid payment webhook.');
+        }
 
-        $reference = $payload['reference'] ?? ($payload['data']['reference'] ?? null);
+        if (!$request->header('X-Opay-Tranid')) {
+            Log::warning('Rejected payment webhook without transaction ID.');
+            throw new Exception('Invalid payment webhook.');
+        }
+
+        $payload = $request->json()->all();
+        Log::info('Received OPay webhook notification.', [
+            'transaction_id' => $request->header('X-Opay-Tranid'),
+            'status' => $payload['status'] ?? null,
+        ]);
+
+        $reference = $payload['reference']
+            ?? $payload['outOrderNo']
+            ?? $payload['orderNo']
+            ?? ($payload['data']['reference'] ?? null);
         $status = strtoupper($payload['status'] ?? ($payload['data']['status'] ?? ''));
 
         if (!$reference) {
@@ -240,7 +272,12 @@ class PaymentService
         }
 
         if ($status === 'SUCCESS') {
-            $this->markOrderAsPaid($order, $payload);
+            // Do not trust the callback body. Confirm the status directly with OPay.
+            $verification = $this->verifyPaymentStatus($order);
+            if (!$verification['success'] || ($verification['status'] ?? '') !== 'paid') {
+                throw new Exception('Payment could not be verified.');
+            }
+
             return ['success' => true, 'message' => 'Order payment recorded successfully'];
         }
 

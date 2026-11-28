@@ -80,7 +80,6 @@ class CartApiController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to fetch cart',
-                'error' => $e->getMessage()
             ], 500);
         }
     }
@@ -92,11 +91,11 @@ class CartApiController extends Controller
     {
         $validated = $request->validate([
             'product' => 'required',
-            'quantity' => 'nullable|integer|min:1',
+            'quantity' => 'nullable|integer|min:1|max:100',
             'place_bid' => 'nullable|boolean',
             'bidder_name' => 'nullable|string|max:100',
-            'bidder_phone' => 'nullable|string|max:20',
-            'bid_amount' => 'nullable|numeric|min:1',
+            'bidder_phone' => 'required_if:place_bid,true|string|max:20',
+            'bid_amount' => 'required_if:place_bid,true|numeric|min:1',
         ]);
 
         try {
@@ -115,6 +114,10 @@ class CartApiController extends Controller
 
             // Handle bidding if requested
             if (!empty($validated['place_bid']) && !empty($validated['bid_amount'])) {
+                if (!$product->bidding_active || (float) $validated['bid_amount'] < (float) $product->minimum_bidding) {
+                    return response()->json(['success' => false, 'message' => 'This bid is not available.'], 422);
+                }
+
                 $bidder = ProductBidder::firstOrCreate(
                     ['phone' => $validated['bidder_phone']],
                     ['name' => $validated['bidder_name'] ?? 'Anonymous Bidder']
@@ -151,7 +154,6 @@ class CartApiController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Could not add item to cart',
-                'error' => $e->getMessage()
             ], 500);
         }
     }
@@ -162,8 +164,8 @@ class CartApiController extends Controller
     public function update(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'quantities' => 'required|array',
-            'quantities.*' => 'integer|min:0'
+            'quantities' => 'required|array|max:50',
+            'quantities.*' => 'integer|min:0|max:100'
         ]);
 
         try {
@@ -179,7 +181,6 @@ class CartApiController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to update cart',
-                'error' => $e->getMessage()
             ], 500);
         }
     }
@@ -205,7 +206,6 @@ class CartApiController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to remove item',
-                'error' => $e->getMessage()
             ], 500);
         }
     }
@@ -227,7 +227,6 @@ class CartApiController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to clear cart',
-                'error' => $e->getMessage()
             ], 500);
         }
     }
@@ -266,7 +265,6 @@ class CartApiController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Could not apply coupon',
-                'error' => $e->getMessage()
             ], 500);
         }
     }

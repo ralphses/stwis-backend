@@ -86,7 +86,7 @@ class PartnerApiController extends Controller
         } catch (Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to retrieve partner requests: ' . $e->getMessage()
+                'message' => 'Failed to retrieve partner requests.'
             ], 500);
         }
     }
@@ -133,7 +133,7 @@ class PartnerApiController extends Controller
 
             $partnerRequest = BusinessPartnerRequest::create([
                 'reference' => $ref,
-                'user_id' => $user?->id ?? 1,
+                'user_id' => $user?->id,
                 'business_name' => $validated['business_name'],
                 'business_address' => $validated['business_address'],
                 'contact_name' => $validated['contact_name'] ?? ($user?->name ?: 'Partner Contact'),
@@ -184,7 +184,7 @@ class PartnerApiController extends Controller
         } catch (Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to submit partner request: ' . $e->getMessage()
+                'message' => 'Failed to submit partner request.'
             ], 500);
         }
     }
@@ -234,7 +234,7 @@ class PartnerApiController extends Controller
         } catch (Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to update partner request: ' . $e->getMessage()
+                'message' => 'Failed to update partner request.'
             ], 500);
         }
     }

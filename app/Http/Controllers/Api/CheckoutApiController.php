@@ -93,7 +93,7 @@ class CheckoutApiController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to load checkout summary',
-                'error' => $e->getMessage()
+                'message' => 'Unable to load checkout data.'
             ], 500);
         }
     }

@@ -43,14 +43,8 @@ class CustomPasswordTokenRepository implements TokenRepositoryInterface
         $identifier = $this->getUserIdentifier($user);
         $contactMethod = $this->getContactMethod($user);
 
-        Log::info("identifier :" . $identifier);
-        Log::info("method :" . $contactMethod);
-
         $tokenRaw = $this->contactMethodIsEmail($contactMethod) ? Str::random(64) : $this->generateOtp();
         $token =$this->getHmac($tokenRaw);
-
-        Log::info("token :" . $token);
-        Log::info("raw token :" . $tokenRaw);
 
         // if email return random string else return otp
 
@@ -71,7 +65,7 @@ class CustomPasswordTokenRepository implements TokenRepositoryInterface
         $identifier = $this->getUserIdentifier($user);
         $record = DB::table($this->table)->where('email', $identifier)->first();
 
-        return $record && hash_equals($record->token, $token);
+        return $record && hash_equals($record->token, $this->getHmac($token));
     }
 
     public function recentlyCreatedToken(CanResetPasswordContract $user): bool

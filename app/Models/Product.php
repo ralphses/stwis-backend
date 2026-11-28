@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Str;
 
 class Product extends Model
 {
@@ -55,6 +56,14 @@ class Product extends Model
     protected $appends = ['images'];
 
     /**
+     * Convert legacy filesystem paths into browser-usable public URLs.
+     */
+    public function getMainImageUrlAttribute($value): ?string
+    {
+        return $this->publicImageUrl($value);
+    }
+
+    /**
      * Map other_images array to unified images format for frontend compatibility.
      */
     public function getImagesAttribute(): array
@@ -64,6 +73,7 @@ class Product extends Model
         if (!empty($others) && is_array($others)) {
             foreach ($others as $index => $img) {
                 $url = is_array($img) ? ($img['image_url'] ?? '') : (is_string($img) ? $img : '');
+                $url = $this->publicImageUrl($url);
                 if (!empty($url)) {
                     $list[] = [
                         'id' => $index + 1,
@@ -74,6 +84,24 @@ class Product extends Model
             }
         }
         return $list;
+    }
+
+    private function publicImageUrl(?string $value): ?string
+    {
+        if (!$value || Str::startsWith($value, ['http://', 'https://', 'data:', '/images/', '/assets/'])) {
+            return $value;
+        }
+
+        $marker = 'storage/app/public/';
+        if (($position = strpos($value, $marker)) !== false) {
+            return asset('storage/' . ltrim(substr($value, $position + strlen($marker)), '/'));
+        }
+
+        if (Str::startsWith($value, '/storage/')) {
+            return asset(ltrim($value, '/'));
+        }
+
+        return $value;
     }
 
     public function reviews(): HasMany

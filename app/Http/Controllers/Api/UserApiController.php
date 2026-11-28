@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\CustomerSupport;
 use App\Models\SupportMessage;
 use App\Models\User;
+use App\Utils\Utils;
 use Exception;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -53,7 +54,7 @@ class UserApiController extends Controller
         } catch (Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to fetch users: ' . $e->getMessage()
+                'message' => 'Failed to fetch users.'
             ], 500);
         }
     }
@@ -64,9 +65,19 @@ class UserApiController extends Controller
     public function toggleStatus(string $reference): JsonResponse
     {
         try {
+            $actor = request()->user();
             $user = User::where('reference', $reference)->orWhere('id', $reference)->first();
             if (!$user) {
                 return response()->json(['success' => false, 'message' => 'User not found'], 404);
+            }
+
+            if ($user->role !== Utils::USER_ROLE_CUSTOMER
+                && $actor?->role !== Utils::USER_ROLE_SUPER_ADMIN) {
+                return response()->json(['success' => false, 'message' => 'Only a Super Admin may manage administrator accounts.'], 403);
+            }
+
+            if ((int) $actor?->id === (int) $user->id) {
+                return response()->json(['success' => false, 'message' => 'You cannot suspend your own account.'], 422);
             }
 
             $newStatus = strtolower($user->status ?? '') === 'active' ? 'Suspended' : 'Active';
@@ -79,7 +90,7 @@ class UserApiController extends Controller
                 'data' => ['user' => $user]
             ]);
         } catch (Exception $e) {
-            return response()->json(['success' => false, 'message' => $e->getMessage()], 500);
+            return response()->json(['success' => false, 'message' => 'Failed to update user.'], 500);
         }
     }
 
@@ -102,6 +113,13 @@ class UserApiController extends Controller
         try {
             $user->update($validated);
 
+            if ($user->wasChanged('role') && $user->role !== Utils::USER_ROLE_SUPER_ADMIN) {
+                $remainingSuperAdmins = User::where('role', Utils::USER_ROLE_SUPER_ADMIN)->count();
+                if ($remainingSuperAdmins < 1) {
+                    return response()->json(['success' => false, 'message' => 'At least one Super Admin must remain.'], 422);
+                }
+            }
+
             return response()->json([
                 'success' => true,
                 'message' => 'Profile updated successfully',
@@ -112,7 +130,7 @@ class UserApiController extends Controller
         } catch (Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to update profile: ' . $e->getMessage()
+                'message' => 'Failed to update profile.'
             ], 500);
         }
     }
@@ -222,6 +240,10 @@ class UserApiController extends Controller
     public function updateUser(Request $request, string $reference): JsonResponse
     {
         try {
+            if ($request->user()?->role !== Utils::USER_ROLE_SUPER_ADMIN) {
+                return response()->json(['success' => false, 'message' => 'Only a Super Admin may edit users.'], 403);
+            }
+
             $user = User::where('reference', $reference)->orWhere('id', $reference)->first();
             if (!$user) {
                 return response()->json(['success' => false, 'message' => 'User not found'], 404);
@@ -236,6 +258,13 @@ class UserApiController extends Controller
                 'address' => 'nullable|string|max:500',
             ]);
 
+            if (isset($validated['role'])
+                && $user->role === Utils::USER_ROLE_SUPER_ADMIN
+                && $validated['role'] !== Utils::USER_ROLE_SUPER_ADMIN
+                && User::where('role', Utils::USER_ROLE_SUPER_ADMIN)->count() <= 1) {
+                return response()->json(['success' => false, 'message' => 'At least one Super Admin must remain.'], 422);
+            }
+
             $user->update($validated);
 
             return response()->json([
@@ -244,7 +273,7 @@ class UserApiController extends Controller
                 'data' => ['user' => $user->fresh()]
             ]);
         } catch (Exception $e) {
-            return response()->json(['success' => false, 'message' => $e->getMessage()], 500);
+            return response()->json(['success' => false, 'message' => 'Failed to update user.'], 500);
         }
     }
 }

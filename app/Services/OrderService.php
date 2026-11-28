@@ -7,6 +7,7 @@ use App\Models\OrderProduct;
 use App\Models\Product;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Models\Coupon;
 use App\Utils\CustomerCart;
 use App\Utils\Payment\Amount;
 use App\Utils\Payment\Payment;
@@ -31,14 +32,7 @@ class OrderService
             return Order::query()->whereRaw('1 = 0');
         }
 
-        $isAdmin = false;
-        if (isset($user->role) && in_array(strtolower((string) $user->role), ['admin', 'superadmin', 'super-admin', 'manager'])) {
-            $isAdmin = true;
-        } elseif (!empty($user->is_admin)) {
-            $isAdmin = true;
-        } elseif (isset($user->user_type) && strtolower((string) $user->user_type) === 'admin') {
-            $isAdmin = true;
-        }
+        $isAdmin = in_array($user->role, [Utils::USER_ROLE_ADMIN, Utils::USER_ROLE_SUPER_ADMIN], true);
 
         if ($isAdmin) {
             return Order::query();
@@ -152,14 +146,39 @@ class OrderService
                 throw new Exception('Cannot place order: cart is empty.');
             }
 
-            // Calculate total price
-            $totalPrice = (float) $customerCart->getTotal();
-            if ($totalPrice <= 0) {
-                foreach ($rawItems as $ref => $qty) {
-                    $p = Product::where('reference', $ref)->orWhere('id', is_numeric($ref) ? (int)$ref : -1)->first();
-                    if ($p) {
-                        $totalPrice += ((float) $p->price) * max(1, (int) $qty);
+            // Recalculate prices and reserve stock from the database. Never trust
+            // totals or quantities supplied by the browser/cache.
+            $products = [];
+            $totalPrice = 0.0;
+            foreach ($rawItems as $ref => $quantity) {
+                $product = Product::where(function (Builder $query) use ($ref) {
+                    $query->where('reference', $ref);
+                    if (is_numeric($ref)) {
+                        $query->orWhere('id', (int) $ref);
                     }
+                })->lockForUpdate()->first();
+
+                if (!$product || !$product->active) {
+                    throw new Exception('One or more products are unavailable.');
+                }
+
+                $qty = max(1, (int) $quantity);
+                if ($qty > $product->quantity) {
+                    throw new Exception("Insufficient stock for {$product->title}.");
+                }
+
+                $products[(string) $ref] = [$product, $qty];
+                $totalPrice += ((float) $product->price) * $qty;
+            }
+
+            foreach (array_unique($customerCart->getCouponsApplied()) as $code) {
+                $coupon = Coupon::where('code', $code)
+                    ->where('status', Utils::STATUS_ACTIVE)
+                    ->lockForUpdate()
+                    ->first();
+                if ($coupon && $coupon->available_slots > 0) {
+                    $totalPrice *= max(0, 1 - ((float) $coupon->rate / 100));
+                    $coupon->decrement('available_slots');
                 }
             }
 
@@ -192,16 +211,7 @@ class OrderService
             ]);
 
             // 3. Create OrderProduct line items
-            foreach ($rawItems as $productRef => $quantity) {
-                $product = Product::where('reference', $productRef)
-                    ->orWhere('id', is_numeric($productRef) ? (int)$productRef : -1)
-                    ->first();
-
-                if (!$product) {
-                    continue;
-                }
-
-                $qty = max(1, (int) $quantity);
+            foreach ($products as [$product, $qty]) {
                 $lineAmount = ((float) $product->price) * $qty;
 
                 OrderProduct::create([
@@ -213,9 +223,7 @@ class OrderService
                 ]);
 
                 // Decrement inventory stock safely
-                if ($product->quantity > 0) {
-                    $product->decrement('quantity', min($qty, $product->quantity));
-                }
+                $product->decrement('quantity', $qty);
             }
 
             return $order;

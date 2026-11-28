@@ -27,7 +27,8 @@ class LoginRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'login' => ['required', 'string'], // This field can be email or phone
+            'login' => ['nullable', 'string', 'required_without:email'], // Email or phone
+            'email' => ['nullable', 'email', 'required_without:login'],
             'password' => ['required', 'string'],
         ];
     }
@@ -42,7 +43,7 @@ class LoginRequest extends FormRequest
         $this->ensureIsNotRateLimited();
 
         // Check if the input is an email or a phone number
-        $loginInput = $this->input('login'); // Use a unified field for both email and phone
+        $loginInput = $this->input('login') ?: $this->input('email');
 
         $credentials = filter_var($loginInput, FILTER_VALIDATE_EMAIL)
             ? ['email' => $loginInput]

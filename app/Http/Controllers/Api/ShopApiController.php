@@ -138,7 +138,7 @@ class ShopApiController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to fetch catalog',
-                'error' => $e->getMessage()
+                'message' => 'Unable to load products.'
             ], 500);
         }
     }
@@ -179,7 +179,7 @@ class ShopApiController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to load product details',
-                'error' => $e->getMessage()
+                'message' => 'Unable to load product.'
             ], 500);
         }
     }
@@ -200,7 +200,7 @@ class ShopApiController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to load categories',
-                'error' => $e->getMessage()
+                'message' => 'Unable to load categories.'
             ], 500);
         }
     }
@@ -232,7 +232,7 @@ class ShopApiController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to load subcategories',
-                'error' => $e->getMessage()
+                'message' => 'Unable to load subcategories.'
             ], 500);
         }
     }

@@ -57,28 +57,26 @@ Route::prefix('checkout')->group(function () {
 
 // Orders
 Route::prefix('orders')->group(function () {
-    Route::get('/', [OrderApiController::class, 'index'])->name('api.orders.index');
-    Route::post('/', [OrderApiController::class, 'place'])->name('api.orders.place');
-    Route::get('/{reference}', [OrderApiController::class, 'show'])->name('api.orders.show');
-    Route::put('/{reference}/status', [OrderApiController::class, 'updateStatus'])->name('api.orders.updateStatus');
-    Route::put('/{reference}', [OrderApiController::class, 'updateStatus'])->name('api.orders.update');
+    Route::get('/', [OrderApiController::class, 'index'])->middleware('auth')->name('api.orders.index');
+    Route::post('/', [OrderApiController::class, 'place'])->middleware('throttle:10,1')->name('api.orders.place');
+    Route::get('/{reference}', [OrderApiController::class, 'show'])->middleware('auth')->name('api.orders.show');
 });
 
 // Payments
 Route::prefix('payment')->group(function () {
-    Route::post('/initiate/{reference}', [PaymentApiController::class, 'initiate'])->name('api.payment.initiate');
-    Route::get('/status/{reference}', [PaymentApiController::class, 'status'])->name('api.payment.status');
+    Route::post('/initiate/{reference}', [PaymentApiController::class, 'initiate'])->middleware(['auth', 'throttle:10,1'])->name('api.payment.initiate');
+    Route::get('/status/{reference}', [PaymentApiController::class, 'status'])->middleware(['auth', 'throttle:30,1'])->name('api.payment.status');
     Route::post('/webhook', [PaymentApiController::class, 'webhook'])->name('api.payment.webhook');
 });
 
 // Authentication Routes
 Route::prefix('auth')->group(function () {
     Route::get('/csrf', [AuthApiController::class, 'csrfToken'])->name('api.auth.csrf');
-    Route::post('/register', [AuthApiController::class, 'register'])->name('api.auth.register');
-    Route::post('/login', [AuthApiController::class, 'login'])->name('api.auth.login');
+    Route::post('/register', [AuthApiController::class, 'register'])->middleware('throttle:5,1')->name('api.auth.register');
+    Route::post('/login', [AuthApiController::class, 'login'])->middleware('throttle:5,1')->name('api.auth.login');
     Route::post('/logout', [AuthApiController::class, 'logout'])->middleware('auth')->name('api.auth.logout');
     Route::get('/user', [AuthApiController::class, 'user'])->middleware('auth')->name('api.auth.user');
-    Route::post('/forgot-password', [AuthApiController::class, 'forgotPassword'])->name('api.auth.forgotPassword');
+    Route::post('/forgot-password', [AuthApiController::class, 'forgotPassword'])->middleware('throttle:3,10')->name('api.auth.forgotPassword');
 });
 
 // User Orders Route (accessible with token, session or header verification)
@@ -134,11 +132,11 @@ Route::prefix('admin')->middleware(['auth', \App\Http\Middleware\EnsureAdmin::cl
 
 // Public Customer Reviews & Storefront Submissions
 Route::get('/reviews', [ReviewApiController::class, 'index'])->name('api.reviews.index');
-Route::post('/reviews', [ReviewApiController::class, 'store'])->name('api.reviews.store');
-Route::delete('/reviews/{reference}', [ReviewApiController::class, 'destroy'])->name('api.reviews.destroy');
+Route::post('/reviews', [ReviewApiController::class, 'store'])->middleware('throttle:5,10')->name('api.reviews.store');
+Route::delete('/reviews/{reference}', [ReviewApiController::class, 'destroy'])->middleware(['auth', \App\Http\Middleware\EnsureAdmin::class])->name('api.reviews.destroy');
 
 // Public Partner Application Submissions
-Route::post('/partners/add', [PartnerApiController::class, 'store'])->name('api.partners.store');
+Route::post('/partners/add', [PartnerApiController::class, 'store'])->middleware('throttle:3,10')->name('api.partners.store');
 
 
 
