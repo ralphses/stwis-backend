@@ -7,6 +7,7 @@ use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\ProductSubCategory;
 use App\Models\User;
+use App\Services\MediaService;
 use Throwable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -15,6 +16,10 @@ use Illuminate\Support\Str;
 
 class AdminProductApiController extends Controller
 {
+    public function __construct(private MediaService $mediaService)
+    {
+    }
+
     /**
      * List all products for admin inventory table.
      */
@@ -205,13 +210,21 @@ class AdminProductApiController extends Controller
             $rawImages = $validated['images'] ?? ($request->input('other_images', []));
             $cleanImages = [];
             if (is_array($rawImages)) {
-                foreach ($rawImages as $img) {
+                foreach ($rawImages as $index => $img) {
                     if (is_string($img) && !empty($img)) {
-                        $cleanImages[] = $img;
+                        $cleanImages[] = $this->persistImageReference($img, "products/{$reference}-{$index}");
                     } elseif (is_array($img) && !empty($img['image_url'])) {
-                        $cleanImages[] = $img['image_url'];
+                        $cleanImages[] = $this->persistImageReference(
+                            $img['image_url'],
+                            "products/{$reference}-{$index}"
+                        );
                     }
                 }
+            }
+
+            $mainImage = $validated['main_image_url'] ?? null;
+            if (is_string($mainImage) && str_starts_with($mainImage, 'data:image/')) {
+                $mainImage = $this->mediaService->saveImage($mainImage, "products/{$reference}-main");
             }
 
             $product = Product::create([
@@ -235,7 +248,7 @@ class AdminProductApiController extends Controller
                 'state' => 'UK Used',
                 'featured' => $isFeatured,
                 'free_delivery_all' => false,
-                'main_image_url' => (!empty($validated['main_image_url'])) ? $validated['main_image_url'] : '/images/prod_iphone_14_pro.jpg',
+                'main_image_url' => !empty($mainImage) ? $mainImage : '/images/prod_iphone_14_pro.jpg',
                 'colors' => ['Default'],
                 'features' => ['Verified Grade A', 'Full Warranty', 'Express Delivery'],
                 'free_delivery_states' => [],
@@ -257,6 +270,15 @@ class AdminProductApiController extends Controller
                 'message' => 'Failed to save product: ' . $e->getMessage()
             ], 500);
         }
+    }
+
+    private function persistImageReference(string $image, string $uniqueCode): string
+    {
+        if (str_starts_with($image, 'data:image/')) {
+            return $this->mediaService->saveImage($image, $uniqueCode);
+        }
+
+        return $image;
     }
 
     /**
@@ -301,15 +323,30 @@ class AdminProductApiController extends Controller
                 $rawImages = $request->input('images') ?? $request->input('other_images');
                 $cleanImages = [];
                 if (is_array($rawImages)) {
-                    foreach ($rawImages as $img) {
+                    foreach ($rawImages as $index => $img) {
                         if (is_string($img) && !empty($img)) {
-                            $cleanImages[] = $img;
+                            $cleanImages[] = $this->persistImageReference(
+                                $img,
+                                "products/{$product->reference}-{$index}"
+                            );
                         } elseif (is_array($img) && !empty($img['image_url'])) {
-                            $cleanImages[] = $img['image_url'];
+                            $cleanImages[] = $this->persistImageReference(
+                                $img['image_url'],
+                                "products/{$product->reference}-{$index}"
+                            );
                         }
                     }
                 }
                 $data['other_images'] = $cleanImages;
+            }
+
+            if (isset($data['main_image_url'])
+                && is_string($data['main_image_url'])
+                && str_starts_with($data['main_image_url'], 'data:image/')) {
+                $data['main_image_url'] = $this->mediaService->saveImage(
+                    $data['main_image_url'],
+                    "products/{$product->reference}-main"
+                );
             }
             if ($request->has('specifications') && is_string($request->specifications)) {
                 $data['specifications'] = ['specifications' => $request->specifications];
