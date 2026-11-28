@@ -21,7 +21,7 @@ class ProductCategory extends Model
 
     public function subCategories(): HasMany
     {
-        return $this->hasMany(ProductSubcategory::class);
+        return $this->hasMany(ProductSubCategory::class);
     }
 
     public function products(): HasMany
