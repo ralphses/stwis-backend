@@ -35,7 +35,7 @@ class UserSeeder extends Seeder
             'name' => 'Mr Charles',
             'email' => 'charlesokoye144@gmail.com',
             'email_verified_at' => now(),
-            'password' => Hash::make(env('SEED_SUPER_ADMIN_PASSWORD', Str::random(48))),
+            'password' => Hash::make('StrongPassword123!'),
             'phone' => '07012345610',
             'status' => Utils::USER_STATUS_ACTIVE,
             'role' => Utils::USER_ROLE_SUPER_ADMIN,
