@@ -33,6 +33,10 @@ class BusinessPartnerRequestController extends Controller
     // Store a new request
     public function store(Request $request): RedirectResponse
     {
+        if (!$request->user() || $request->user()->role !== Utils::USER_ROLE_CUSTOMER) {
+            abort($request->user() ? 403 : 401, 'Only customer accounts may apply to become partners.');
+        }
+
         $validated = $request->validate([
             'business_name' => 'required|string|max:255',
             'business_address' => 'required|string|max:500',

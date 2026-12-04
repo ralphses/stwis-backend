@@ -97,6 +97,14 @@ class PartnerApiController extends Controller
     public function store(Request $request): JsonResponse
     {
         try {
+            $user = $request->user();
+            if (!$user) {
+                return response()->json(['success' => false, 'message' => 'Authentication required.'], 401);
+            }
+            if ($user->status !== Utils::USER_STATUS_ACTIVE || $user->role !== Utils::USER_ROLE_CUSTOMER) {
+                return response()->json(['success' => false, 'message' => 'Only customer accounts may apply to become partners.'], 403);
+            }
+
             $validated = $request->validate([
                 'business_name' => 'required|string|max:255',
                 'business_address' => 'required|string|max:500',
@@ -106,28 +114,6 @@ class PartnerApiController extends Controller
                 'product_categories' => 'nullable|array',
                 'description' => 'nullable|string|max:1000',
             ]);
-
-            // Find or associate user if authenticated or by email
-            $user = null;
-            if ($request->user()) {
-                $user = $request->user();
-            } elseif (!empty($validated['email'])) {
-                $email = strtolower(trim($validated['email']));
-                $user = User::where('email', $email)->first();
-                if (!$user) {
-                    $user = User::create([
-                        'reference' => (string) Str::uuid(),
-                        'name' => $validated['contact_name'] ?? $validated['business_name'],
-                        'email' => $email,
-                        'phone' => $validated['phone'] ?? null,
-                        'password' => bcrypt(Str::random(16)),
-                        'role' => Utils::USER_ROLE_CUSTOMER,
-                        'status' => Utils::USER_STATUS_ACTIVE,
-                        'address' => $validated['business_address'],
-                        'has_whatsapp_account' => true,
-                    ]);
-                }
-            }
 
             $ref = 'prq_' . Str::random(8);
 

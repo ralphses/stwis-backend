@@ -154,7 +154,9 @@ Route::post('/reviews', [ReviewApiController::class, 'store'])->middleware('thro
 Route::delete('/reviews/{reference}', [ReviewApiController::class, 'destroy'])->middleware(['auth', \App\Http\Middleware\EnsureAdmin::class])->name('api.reviews.destroy');
 
 // Public Partner Application Submissions
-Route::post('/partners/add', [PartnerApiController::class, 'store'])->middleware('throttle:3,10')->name('api.partners.store');
+Route::post('/partners/add', [PartnerApiController::class, 'store'])
+    ->middleware(['auth', \App\Http\Middleware\EnsureCustomer::class, 'throttle:3,10'])
+    ->name('api.partners.store');
 
 
 
