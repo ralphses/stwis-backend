@@ -54,7 +54,7 @@ class DeliveryApiController extends Controller
             'message' => 'Delivery person assigned successfully.',
             'data' => [
                 'assignment' => $this->assignmentPayload($assignment),
-                'delivery_url' => rtrim(env('FRONTEND_URL', 'http://localhost:3000'), '/') . '/delivery/' . $rawToken,
+                'delivery_url' => rtrim(env('FRONTEND_URL', 'https://stwis-frontend.vercel.app'), '/') . '/delivery/' . $rawToken,
             ],
         ], 201);
     }
