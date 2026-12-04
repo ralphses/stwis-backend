@@ -8,6 +8,7 @@ use App\Models\Product;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Models\Coupon;
+use App\Models\DeliveryEvent;
 use App\Utils\CustomerCart;
 use App\Utils\Payment\Amount;
 use App\Utils\Payment\Payment;
@@ -45,7 +46,7 @@ class OrderService
                     $uq->where('email', $user->email);
                 });
             }
-        })->where('payment_status', Utils::PAYMENT_STATUS_PAID);
+        });
     }
 
     /**
@@ -136,7 +137,9 @@ class OrderService
         CustomerCart $customerCart,
         string $orderSource = Utils::ORDER_SOURCE_WEB,
         string $transactionType = Utils::TRANSACTION_TYPE_PURCHASE,
-        ?int $userId = null
+        ?int $userId = null,
+        string $paymentMethod = Utils::PAYMENT_METHOD_ONLINE,
+        ?string $deliveryMethod = null
     ): ?Order {
         return DB::transaction(function () use ($customerCart, $orderSource, $transactionType, $userId) {
             $uid = $userId ?: ($customerCart->getUserId() ?: (auth()->id() ?? 1));
@@ -188,7 +191,7 @@ class OrderService
                 'reference' => Str::uuid()->toString(),
                 'description' => "Order purchase via {$orderSource}",
                 'status' => Utils::STATUS_CREATED,
-                'payment_method' => Utils::PAYMENT_METHOD_ONLINE,
+                'payment_method' => $paymentMethod,
                 'amount' => $totalPrice,
                 'fee' => 0,
                 'user_id' => $uid,
@@ -207,7 +210,19 @@ class OrderService
                 'total_delivery_cost' => 0,
                 'order_status' => Utils::STATUS_CREATED,
                 'payment_status' => Utils::PAYMENT_STATUS_UNPAID,
+                'payment_method' => $paymentMethod,
+                'delivery_method' => $deliveryMethod,
+                'delivery_status' => 'PENDING',
+                'amount_due' => $totalPrice,
+                'amount_collected' => 0,
                 'coupon_applied' => !empty($customerCart->getCouponsApplied()) ? json_encode($customerCart->getCouponsApplied()) : null,
+            ]);
+
+            DeliveryEvent::create([
+                'order_id' => $order->id,
+                'new_status' => 'PENDING',
+                'changed_by_type' => 'SYSTEM',
+                'notes' => 'Order created',
             ]);
 
             // 3. Create OrderProduct line items

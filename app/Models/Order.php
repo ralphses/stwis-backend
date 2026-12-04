@@ -5,8 +5,8 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Order extends Model
 {
@@ -25,6 +25,15 @@ class Order extends Model
         'total_delivery_cost',
         'order_status',
         'payment_status',
+        'payment_method',
+        'delivery_status',
+        'estimated_delivery_date',
+        'delivered_at',
+        'amount_due',
+        'amount_collected',
+        'delivery_payment_method',
+        'delivery_payment_reference',
+        'delivery_failure_reason',
         'shipping_address',
         'delivery_method',
         'coupon_applied',
@@ -53,5 +62,15 @@ class Order extends Model
     public function shipping(): HasOne
     {
         return $this->hasOne(OrderShipping::class);
+    }
+
+    public function deliveryAssignments(): HasMany
+    {
+        return $this->hasMany(DeliveryAssignment::class);
+    }
+
+    public function deliveryEvents(): HasMany
+    {
+        return $this->hasMany(DeliveryEvent::class);
     }
 }

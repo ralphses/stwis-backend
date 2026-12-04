@@ -14,6 +14,7 @@ use App\Http\Controllers\Api\CategoryApiController;
 use App\Http\Controllers\Api\CouponApiController;
 use App\Http\Controllers\Api\ReviewApiController;
 use App\Http\Controllers\Api\PartnerApiController;
+use App\Http\Controllers\Api\DeliveryApiController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -69,6 +70,12 @@ Route::prefix('payment')->group(function () {
     Route::post('/webhook', [PaymentApiController::class, 'webhook'])->name('api.payment.webhook');
 });
 
+// Delivery operations
+Route::get('/delivery/{token}', [DeliveryApiController::class, 'resolve'])->name('api.delivery.resolve');
+Route::post('/delivery/{token}/start', [DeliveryApiController::class, 'start'])->middleware('throttle:20,1')->name('api.delivery.start');
+Route::post('/delivery/{token}/fail', [DeliveryApiController::class, 'fail'])->middleware('throttle:10,1')->name('api.delivery.fail');
+Route::post('/delivery/{token}/complete', [DeliveryApiController::class, 'complete'])->middleware('throttle:10,1')->name('api.delivery.complete');
+
 // Authentication Routes
 Route::prefix('auth')->group(function () {
     Route::get('/csrf', [AuthApiController::class, 'csrfToken'])->name('api.auth.csrf');
@@ -81,6 +88,7 @@ Route::prefix('auth')->group(function () {
 
 // User Orders Route (accessible with token, session or header verification)
 Route::get('/user/orders', [OrderApiController::class, 'index'])->middleware('auth')->name('api.user.orders');
+Route::post('/orders/{reference}/delivery-otp', [DeliveryApiController::class, 'generateCustomerOtp'])->middleware(['auth', 'throttle:5,10'])->name('api.orders.delivery-otp');
 
 // Authenticated User Routes
 Route::prefix('user')->middleware('auth')->group(function () {
@@ -95,6 +103,9 @@ Route::prefix('admin')->middleware(['auth', \App\Http\Middleware\EnsureAdmin::cl
     Route::get('/orders', [OrderApiController::class, 'index'])->name('api.admin.orders.index');
     Route::put('/orders/{reference}/status', [OrderApiController::class, 'updateStatus'])->name('api.admin.orders.updateStatus');
     Route::put('/orders/{reference}', [OrderApiController::class, 'updateStatus'])->name('api.admin.orders.update');
+    Route::post('/orders/{reference}/delivery/assign', [DeliveryApiController::class, 'assign'])->name('api.admin.delivery.assign');
+    Route::post('/orders/{reference}/delivery/revoke', [DeliveryApiController::class, 'revoke'])->name('api.admin.delivery.revoke');
+    Route::get('/orders/{reference}/delivery/timeline', [DeliveryApiController::class, 'timeline'])->name('api.admin.delivery.timeline');
     Route::get('/users', [UserApiController::class, 'index'])->name('api.admin.users');
     Route::put('/users/{reference}', [UserApiController::class, 'updateUser'])->name('api.admin.users.update');
     Route::put('/users/{reference}/status', [UserApiController::class, 'toggleStatus'])->name('api.admin.users.status');

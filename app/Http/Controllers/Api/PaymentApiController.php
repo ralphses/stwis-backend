@@ -41,6 +41,13 @@ class PaymentApiController extends Controller
                 ], 404);
             }
 
+            if ($order->payment_method === Utils::PAYMENT_METHOD_ON_DELIVERY) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'This order is configured for payment on delivery.',
+                ], 422);
+            }
+
             if (!$this->canAccessOrder($request, $order)) {
                 return response()->json(['success' => false, 'message' => 'Forbidden'], 403);
             }

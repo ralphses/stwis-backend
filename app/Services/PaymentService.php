@@ -37,6 +37,13 @@ class PaymentService
     public function initiatePayment(Order $order, array $extraData = []): array
     {
         try {
+            if ($order->payment_method === Utils::PAYMENT_METHOD_ON_DELIVERY) {
+                return [
+                    'success' => false,
+                    'message' => 'This order is configured for payment on delivery.',
+                    'payment_url' => null,
+                ];
+            }
             $frontendUrl = rtrim(env('FRONTEND_URL', 'http://localhost:3000'), '/');
             $returnUrl = $extraData['return_url'] ?? ($frontendUrl . '/checkout/payment-status?reference=' . $order->reference);
             $callbackUrl = $extraData['callback_url'] ?? url('/api/payment/webhook');
@@ -222,6 +229,7 @@ class PaymentService
         $order->update([
             'payment_status' => Utils::PAYMENT_STATUS_PAID,
             'order_status' => Utils::STATUS_PENDING, // Ready for processing / fulfillment
+            'amount_due' => 0,
         ]);
 
         if ($order->transaction_id) {

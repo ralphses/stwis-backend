@@ -57,17 +57,14 @@ class OrderApiController extends Controller
                 $query = $this->orderService->searchOrders($query, $request->input('search'));
             }
 
-            // An order is only made once payment has been confirmed
             if ($request->filled('payment_status')) {
                 if (strtolower((string) $request->input('payment_status')) !== 'all') {
                     $query->where('payment_status', $request->input('payment_status'));
                 }
-            } else {
-                $query->where('payment_status', Utils::PAYMENT_STATUS_PAID);
             }
 
             $perPage = $request->integer('per_page', 20);
-            $orders = $query->with(['orderProducts.product', 'user', 'shipping', 'transaction'])
+            $orders = $query->with(['orderProducts.product', 'user', 'shipping', 'transaction', 'deliveryAssignments', 'deliveryEvents'])
                 ->orderBy('created_at', 'desc')
                 ->paginate($perPage);
 
@@ -184,6 +181,7 @@ class OrderApiController extends Controller
             'lga' => 'required|string',
             'address' => 'required|string',
             'delivery_method' => 'nullable|string',
+            'payment_method' => 'required|string|in:online,on_delivery',
             'notes' => 'nullable|string|max:1000',
             'items' => 'nullable|array|max:50',
             'items.*.reference' => 'nullable|string|max:191',
@@ -280,11 +278,17 @@ class OrderApiController extends Controller
                 ]);
             }
 
+            $paymentMethod = $validated['payment_method'] === 'on_delivery'
+                ? Utils::PAYMENT_METHOD_ON_DELIVERY
+                : Utils::PAYMENT_METHOD_ONLINE;
+
             $order = $this->orderService->placeOrder(
                 $customerCart,
                 Utils::ORDER_SOURCE_WEB,
                 Utils::TRANSACTION_TYPE_PURCHASE,
-                $currentUser->id
+                $currentUser->id,
+                $paymentMethod,
+                $validated['delivery_method'] ?? null
             );
 
             if (!$order) {
@@ -307,12 +311,14 @@ class OrderApiController extends Controller
             // Clear cart
             $this->cartService->clearCart($cartReference);
 
-            // Initiate payment via OPay Cashier
-            $paymentResult = $this->paymentService->initiatePayment($order, [
-                'name' => $shippingData['name'],
-                'email' => $validated['email'],
-                'phone' => $validated['phone'],
-            ]);
+            $paymentResult = ['payment_url' => null];
+            if ($paymentMethod !== Utils::PAYMENT_METHOD_ON_DELIVERY) {
+                $paymentResult = $this->paymentService->initiatePayment($order, [
+                    'name' => $shippingData['name'],
+                    'email' => $validated['email'],
+                    'phone' => $validated['phone'],
+                ]);
+            }
 
             return response()->json([
                 'success' => true,
@@ -323,6 +329,9 @@ class OrderApiController extends Controller
                     'total_price' => $order->total_price,
                     'status' => $order->order_status,
                     'payment_status' => $order->payment_status,
+                    'payment_method' => $order->payment_method,
+                    'delivery_status' => $order->delivery_status,
+                    'amount_due' => $order->amount_due,
                     'payment_url' => $paymentResult['payment_url'] ?? null,
                 ]
             ]);
@@ -353,8 +362,8 @@ class OrderApiController extends Controller
             }
 
             $validated = $request->validate([
-                'order_status' => 'nullable|string|in:CREATED,PENDING,COMPLETED,DELIVERED,CANCELED',
-                'status' => 'nullable|string|in:CREATED,PENDING,COMPLETED,DELIVERED,CANCELED',
+                'order_status' => 'nullable|string|in:CREATED,CONFIRMED,PROCESSING,READY_FOR_DISPATCH,ASSIGNED,OUT_FOR_DELIVERY,DELIVERED,DELIVERY_FAILED,CANCELLED,CANCELED,RETURNED',
+                'status' => 'nullable|string|in:CREATED,CONFIRMED,PROCESSING,READY_FOR_DISPATCH,ASSIGNED,OUT_FOR_DELIVERY,DELIVERED,DELIVERY_FAILED,CANCELLED,CANCELED,RETURNED',
                 'payment_status' => 'nullable|string|in:paid,unpaid',
             ]);
 
@@ -364,8 +373,16 @@ class OrderApiController extends Controller
             }
 
             $newStatus = $validated['order_status'] ?? ($validated['status'] ?? null);
+            $previousOrderStatus = $order->order_status;
             if ($newStatus) {
                 $order->order_status = $newStatus;
+                $order->delivery_status = match ($newStatus) {
+                    'ASSIGNED' => 'ASSIGNED',
+                    'OUT_FOR_DELIVERY' => 'OUT_FOR_DELIVERY',
+                    'DELIVERED' => 'DELIVERED',
+                    'DELIVERY_FAILED' => 'FAILED',
+                    default => $order->delivery_status ?: 'PENDING',
+                };
             }
 
             if (!empty($validated['payment_status'])) {
@@ -378,6 +395,14 @@ class OrderApiController extends Controller
 
             $order->save();
 
+            $order->deliveryEvents()->create([
+                'previous_status' => $previousOrderStatus,
+                'new_status' => $newStatus ?: $order->order_status,
+                'changed_by_type' => 'ADMIN',
+                'changed_by_id' => auth()->id(),
+                'notes' => 'Admin status update',
+            ]);
+
             return response()->json([
                 'success' => true,
                 'message' => 'Order fulfillment status updated successfully',
@@ -386,6 +411,7 @@ class OrderApiController extends Controller
                     'reference' => $order->reference,
                     'order_status' => $order->order_status,
                     'payment_status' => $order->payment_status,
+                    'delivery_status' => $order->delivery_status,
                 ],
             ]);
         } catch (Exception $e) {
