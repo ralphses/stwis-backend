@@ -133,7 +133,8 @@ class AdminProductApiController extends Controller
                 'specifications' => 'nullable',
                 'featured' => 'nullable|boolean',
                 'is_deal' => 'nullable|boolean',
-                'description' => 'nullable|string',
+                'description' => 'required|string|max:500',
+                'included_items' => 'required|string|max:2000',
             ]);
 
             // Determine admin user ID
@@ -245,7 +246,8 @@ class AdminProductApiController extends Controller
                 'code' => strtoupper(Str::random(6)),
                 'active' => true,
                 'current_rating' => 5.0,
-                'description' => $validated['description'] ?? "Authentic {$title} with verified grade quality, tested battery health, and warranty.",
+                'description' => trim($validated['description']),
+                'included_items' => trim($validated['included_items']),
                 'quantity' => $validated['quantity'] ?? 10,
                 'views' => 1,
                 'price' => $validated['price'],
@@ -306,8 +308,17 @@ class AdminProductApiController extends Controller
 
             $data = $request->only([
                 'title', 'price', 'quantity', 'active', 'main_image_url',
-                'other_images', 'specifications', 'description', 'state'
+                'other_images', 'specifications', 'description', 'included_items', 'state'
             ]);
+
+            if ($request->has('description')) {
+                $request->validate(['description' => 'required|string|max:500']);
+                $data['description'] = trim((string) $request->input('description'));
+            }
+            if ($request->has('included_items')) {
+                $request->validate(['included_items' => 'required|string|max:2000']);
+                $data['included_items'] = trim((string) $request->input('included_items'));
+            }
 
             if ($request->has('grade')) {
                 $data['state'] = $request->input('grade');

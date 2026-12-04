@@ -25,6 +25,7 @@ class Product extends Model
         "active",
         "current_rating",
         "description",
+        "included_items",
         "features",
         "colors",
         "free_delivery_states",
