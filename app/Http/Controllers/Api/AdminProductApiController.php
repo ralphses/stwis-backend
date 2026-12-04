@@ -125,6 +125,7 @@ class AdminProductApiController extends Controller
                 'quantity' => 'nullable|integer|min:0',
                 'category' => 'nullable|string',
                 'category_id' => 'nullable|integer',
+                'grade' => 'nullable|string|max:255',
                 // Uploaded images arrive as compressed base64 data URLs from the shared frontend editor.
                 'main_image_url' => 'nullable|string|max:1000000',
                 'images' => 'nullable|array|max:10',
@@ -251,7 +252,7 @@ class AdminProductApiController extends Controller
                 'minimum_bidding' => $validated['original_price'] ?? 0,
                 'bidding' => $isDeal,
                 'bidding_active' => $isDeal,
-                'state' => 'UK Used',
+                'state' => $validated['grade'] ?? 'Used',
                 'featured' => $isFeatured,
                 'free_delivery_all' => false,
                 'main_image_url' => !empty($mainImage) ? $mainImage : '/images/prod_iphone_14_pro.jpg',
@@ -305,8 +306,12 @@ class AdminProductApiController extends Controller
 
             $data = $request->only([
                 'title', 'price', 'quantity', 'active', 'main_image_url',
-                'other_images', 'specifications', 'description'
+                'other_images', 'specifications', 'description', 'state'
             ]);
+
+            if ($request->has('grade')) {
+                $data['state'] = $request->input('grade');
+            }
 
             if ($request->has('featured')) {
                 $isFeatured = filter_var($request->input('featured'), FILTER_VALIDATE_BOOLEAN);
