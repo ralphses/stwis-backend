@@ -28,6 +28,10 @@ class AdminProductApiController extends Controller
         try {
             $query = Product::with(['category', 'subCategory'])->orderBy('created_at', 'desc');
 
+            if (Auth::user()?->role === \App\Utils\Utils::USER_ROLE_PARTNER) {
+                $query->where('user_id', Auth::id());
+            }
+
             if ($request->filled('search')) {
                 $search = $request->search;
                 $query->where(function ($q) use ($search) {
@@ -290,6 +294,11 @@ class AdminProductApiController extends Controller
             $product = Product::where('reference', $reference)->orWhere('id', $reference)->first();
             if (!$product) {
                 return response()->json(['success' => false, 'message' => 'Product not found'], 404);
+            }
+
+            if (Auth::user()?->role === \App\Utils\Utils::USER_ROLE_PARTNER
+                && (int) $product->user_id !== (int) Auth::id()) {
+                return response()->json(['success' => false, 'message' => 'You can only update your own products.'], 403);
             }
 
             $data = $request->only([

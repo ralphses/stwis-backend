@@ -141,6 +141,13 @@ Route::prefix('admin')->middleware(['auth', \App\Http\Middleware\EnsureAdmin::cl
     Route::put('/partners/{reference}', [PartnerApiController::class, 'updateStatus'])->name('api.admin.partners.update');
 });
 
+// Partner-owned product catalog routes
+Route::prefix('partner')->middleware(['auth', \App\Http\Middleware\EnsurePartner::class])->group(function () {
+    Route::get('/products', [AdminProductApiController::class, 'index'])->name('api.partner.products');
+    Route::post('/products', [AdminProductApiController::class, 'store'])->name('api.partner.products.store');
+    Route::put('/products/{reference}', [AdminProductApiController::class, 'update'])->name('api.partner.products.update');
+});
+
 // Public Customer Reviews & Storefront Submissions
 Route::get('/reviews', [ReviewApiController::class, 'index'])->name('api.reviews.index');
 Route::post('/reviews', [ReviewApiController::class, 'store'])->middleware('throttle:5,10')->name('api.reviews.store');
