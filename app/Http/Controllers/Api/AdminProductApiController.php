@@ -125,8 +125,10 @@ class AdminProductApiController extends Controller
                 'quantity' => 'nullable|integer|min:0',
                 'category' => 'nullable|string',
                 'category_id' => 'nullable|integer',
-                'main_image_url' => 'nullable|string|max:12288',
+                // Uploaded images arrive as compressed base64 data URLs from the shared frontend editor.
+                'main_image_url' => 'nullable|string|max:1000000',
                 'images' => 'nullable|array|max:10',
+                'images.*' => 'nullable|string|max:1000000',
                 'specifications' => 'nullable',
                 'featured' => 'nullable|boolean',
                 'is_deal' => 'nullable|boolean',
