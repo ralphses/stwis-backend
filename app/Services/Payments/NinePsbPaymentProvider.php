@@ -29,7 +29,7 @@ class NinePsbPaymentProvider implements PaymentProvider
         $this->guard();
         $token = $this->authenticate();
         $amount = (float) $attempt->amount;
-        if (strtolower((string) config('services.payment_gateways.nine_psb_amount_unit', 'naira')) === 'kobo') {
+        if (strtolower((string) $this->setting('NINE_PSB_AMOUNT_UNIT', config('services.payment_gateways.nine_psb_amount_unit', 'naira'))) === 'kobo') {
             $amount = (int) round($amount * 100);
         }
 
@@ -47,9 +47,9 @@ class NinePsbPaymentProvider implements PaymentProvider
                 ['key' => 'orderNumber', 'value' => $order->order_no],
             ],
             'callbackUrl' => url('/api/payment/webhooks/9psb'),
-            'expiry' => (int) config('services.payment_gateways.nine_psb_expiry_minutes', 30),
+            'expiry' => (int) $this->setting('NINE_PSB_EXPIRY_MINUTES', config('services.payment_gateways.nine_psb_expiry_minutes', 30)),
         ];
-        $businessCode = config('services.payment_gateways.nine_psb_business_code');
+        $businessCode = $this->setting('NINE_PSB_BUSINESS_CODE', config('services.payment_gateways.nine_psb_business_code'));
         if ($businessCode) $payload['businessCode'] = $businessCode;
 
         $response = Http::acceptJson()->withToken($token)->timeout(20)
@@ -118,7 +118,7 @@ class NinePsbPaymentProvider implements PaymentProvider
     private function guard(): void
     {
         if (!$this->enabled()) throw new RuntimeException('9PSB is not enabled.');
-        if (!config('services.payment_gateways.nine_psb_base_url') || !config('services.payment_gateways.nine_psb_public_key') || !config('services.payment_gateways.nine_psb_private_key')) {
+        if (!$this->setting('NINE_PSB_BASE_URL', config('services.payment_gateways.nine_psb_base_url')) || !$this->setting('NINE_PSB_PUBLIC_KEY', config('services.payment_gateways.nine_psb_public_key')) || !$this->setting('NINE_PSB_PRIVATE_KEY', config('services.payment_gateways.nine_psb_private_key'))) {
             throw new RuntimeException('9PSB is enabled but its API credentials are not configured.');
         }
     }
@@ -126,8 +126,8 @@ class NinePsbPaymentProvider implements PaymentProvider
     private function authenticate(): string
     {
         $response = Http::acceptJson()->timeout(20)->post($this->baseUrl() . '/authenticate', [
-            'privateKey' => config('services.payment_gateways.nine_psb_private_key'),
-            'publicKey' => config('services.payment_gateways.nine_psb_public_key'),
+            'privateKey' => $this->setting('NINE_PSB_PRIVATE_KEY', config('services.payment_gateways.nine_psb_private_key')),
+            'publicKey' => $this->setting('NINE_PSB_PUBLIC_KEY', config('services.payment_gateways.nine_psb_public_key')),
         ]);
         $data = $response->json() ?: [];
         $token = data_get($data, 'data.token')
@@ -142,6 +142,13 @@ class NinePsbPaymentProvider implements PaymentProvider
 
     private function baseUrl(): string
     {
-        return rtrim((string) config('services.payment_gateways.nine_psb_base_url'), '/');
+        $base = rtrim((string) $this->setting('NINE_PSB_BASE_URL', config('services.payment_gateways.nine_psb_base_url')), '/');
+        return str_ends_with($base, '/payment-gateway/v1') ? $base : $base . '/payment-gateway/v1';
+    }
+
+    private function setting(string $key, mixed $configured): mixed
+    {
+        $runtimeValue = getenv($key);
+        return $runtimeValue !== false && $runtimeValue !== '' ? $runtimeValue : $configured;
     }
 }

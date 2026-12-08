@@ -18,9 +18,15 @@ class PaymentProviderRegistry
     public function enabled(string $provider, string $purpose = 'ONLINE_CHECKOUT'): bool
     {
         if (strtolower($provider) === 'opay') {
-            return filter_var(config('services.payment_gateways.opay_enabled', true), FILTER_VALIDATE_BOOLEAN);
+            return $this->booleanSetting('PAYMENT_GATEWAY_OPAY_ENABLED', config('services.payment_gateways.opay_enabled', true));
         }
         return strtolower($provider) === '9psb'
-            && filter_var(config('services.payment_gateways.nine_psb_enabled', false), FILTER_VALIDATE_BOOLEAN);
+            && $this->booleanSetting('PAYMENT_GATEWAY_9PSB_ENABLED', config('services.payment_gateways.nine_psb_enabled', false));
+    }
+
+    private function booleanSetting(string $key, mixed $configured): bool
+    {
+        $runtimeValue = getenv($key);
+        return filter_var($runtimeValue !== false && $runtimeValue !== '' ? $runtimeValue : $configured, FILTER_VALIDATE_BOOLEAN);
     }
 }
