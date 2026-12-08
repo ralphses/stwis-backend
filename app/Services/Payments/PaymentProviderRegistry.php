@@ -26,7 +26,7 @@ class PaymentProviderRegistry
 
     private function booleanSetting(string $key, mixed $configured): bool
     {
-        $runtimeValue = getenv($key);
+        $runtimeValue = $_ENV[$key] ?? $_SERVER[$key] ?? getenv($key);
         return filter_var($runtimeValue !== false && $runtimeValue !== '' ? $runtimeValue : $configured, FILTER_VALIDATE_BOOLEAN);
     }
 }

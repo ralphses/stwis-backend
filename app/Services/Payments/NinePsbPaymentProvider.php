@@ -148,7 +148,9 @@ class NinePsbPaymentProvider implements PaymentProvider
 
     private function setting(string $key, mixed $configured): mixed
     {
-        $runtimeValue = getenv($key);
-        return $runtimeValue !== false && $runtimeValue !== '' ? $runtimeValue : $configured;
+        $runtimeValue = $_ENV[$key] ?? $_SERVER[$key] ?? getenv($key);
+        return $runtimeValue !== false && $runtimeValue !== '' && $runtimeValue !== null
+            ? trim((string) $runtimeValue, " \t\n\r\0\x0B\"'")
+            : $configured;
     }
 }

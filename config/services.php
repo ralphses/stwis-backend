@@ -37,6 +37,11 @@ return [
 
     'payment_gateways' => [
         'opay_enabled' => env('PAYMENT_GATEWAY_OPAY_ENABLED', true),
+        'opay_create_url' => env('OPAY_CREATE_URL', env('CREATE_CASHIER_URL', 'https://testapi.opaycheckout.com/api/v1/international/cashier/create')),
+        'opay_status_url' => env('OPAY_STATUS_URL', 'https://testapi.opaycheckout.com/api/v1/international/cashier/status'),
+        'opay_public_key' => env('OPAY_PUBLIC_KEY'),
+        'opay_secret_key' => env('OPAY_SECRET_KEY', env('OPAY_SECRETE_KEY')),
+        'opay_merchant_id' => env('OPAY_MERCHANT_ID'),
         'nine_psb_enabled' => env('PAYMENT_GATEWAY_9PSB_ENABLED', false),
         'nine_psb_base_url' => env('NINE_PSB_BASE_URL'),
         'nine_psb_public_key' => env('NINE_PSB_PUBLIC_KEY'),

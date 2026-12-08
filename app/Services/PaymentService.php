@@ -22,11 +22,11 @@ class PaymentService
 
     public function __construct()
     {
-        $this->createCashierUrl = env('OPAY_CREATE_URL', env('CREATE_CASHIER_URL', 'https://testapi.opaycheckout.com/api/v1/international/cashier/create'));
-        $this->statusUrl = env('OPAY_STATUS_URL', 'https://testapi.opaycheckout.com/api/v1/international/cashier/status');
-        $this->publicKey = env('OPAY_PUBLIC_KEY', '');
-        $this->secretKey = env('OPAY_SECRET_KEY', env('OPAY_SECRETE_KEY', ''));
-        $this->merchantId = env('OPAY_MERCHANT_ID', '');
+        $this->createCashierUrl = $this->runtimeSetting('OPAY_CREATE_URL', config('services.payment_gateways.opay_create_url', 'https://testapi.opaycheckout.com/api/v1/international/cashier/create'));
+        $this->statusUrl = $this->runtimeSetting('OPAY_STATUS_URL', config('services.payment_gateways.opay_status_url', 'https://testapi.opaycheckout.com/api/v1/international/cashier/status'));
+        $this->publicKey = $this->runtimeSetting('OPAY_PUBLIC_KEY', config('services.payment_gateways.opay_public_key', ''));
+        $this->secretKey = $this->runtimeSetting('OPAY_SECRET_KEY', config('services.payment_gateways.opay_secret_key', '')) ?: $this->runtimeSetting('OPAY_SECRETE_KEY', '');
+        $this->merchantId = $this->runtimeSetting('OPAY_MERCHANT_ID', config('services.payment_gateways.opay_merchant_id', ''));
     }
 
     /** Create and initiate a provider-neutral payment attempt. */
@@ -75,6 +75,15 @@ class PaymentService
         return array_merge($result, ['attempt_reference' => $attempt->merchant_reference, 'provider' => strtolower($provider)]);
     }
 
+    private function runtimeSetting(string $key, mixed $configured = ''): string
+    {
+        $runtimeValue = $_ENV[$key] ?? $_SERVER[$key] ?? getenv($key);
+        $value = ($runtimeValue !== false && $runtimeValue !== null && $runtimeValue !== '')
+            ? $runtimeValue
+            : ($configured ?? '');
+        return trim((string) $value, " \t\n\r\0\x0B\"'");
+    }
+
     public function initiateOpayAttempt(Order $order, PaymentAttempt $attempt, array $customer = []): array
     {
         $result = $this->initiatePayment($order, array_merge($customer, ['gateway_reference' => $attempt->merchant_reference]));
@@ -104,6 +113,9 @@ class PaymentService
     public function initiatePayment(Order $order, array $extraData = []): array
     {
         try {
+            if ($this->merchantId === '') {
+                throw new Exception('OPay MerchantId is not loaded by the backend process.');
+            }
             if ($order->payment_method === Utils::PAYMENT_METHOD_ON_DELIVERY) {
                 return [
                     'success' => false,
