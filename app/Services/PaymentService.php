@@ -43,7 +43,11 @@ class PaymentService
             'status' => 'CREATED',
             'amount' => $order->amount_due ?: $order->total_price,
             'currency' => 'NGN',
-            'merchant_reference' => $order->reference . '-' . strtolower($provider) . '-' . bin2hex(random_bytes(5)),
+            // OPay accepts references from 1-50 characters. Keep the UUID
+            // traceable while leaving room for provider and uniqueness suffixes.
+            'merchant_reference' => substr($order->reference, 0, 36)
+                . '-' . substr(strtolower($provider), 0, 4)
+                . '-' . strtoupper(bin2hex(random_bytes(3))),
             'initiated_at' => now(),
         ]);
         try {
