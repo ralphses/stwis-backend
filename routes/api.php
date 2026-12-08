@@ -67,7 +67,10 @@ Route::prefix('orders')->group(function () {
 Route::prefix('payment')->group(function () {
     Route::post('/initiate/{reference}', [PaymentApiController::class, 'initiate'])->middleware(['auth', 'throttle:10,1'])->name('api.payment.initiate');
     Route::get('/status/{reference}', [PaymentApiController::class, 'status'])->middleware(['auth', 'throttle:30,1'])->name('api.payment.status');
+    Route::post('/retry/{reference}', [PaymentApiController::class, 'retry'])->middleware(['auth', 'throttle:10,1'])->name('api.payment.retry');
     Route::post('/webhook', [PaymentApiController::class, 'webhook'])->name('api.payment.webhook');
+    Route::post('/webhooks/opay', [PaymentApiController::class, 'opayWebhook'])->name('api.payment.webhook.opay');
+    Route::post('/webhooks/9psb', [PaymentApiController::class, 'ninePsbWebhook'])->name('api.payment.webhook.9psb');
 });
 
 // Delivery operations
@@ -75,6 +78,8 @@ Route::get('/delivery/{token}', [DeliveryApiController::class, 'resolve'])->name
 Route::post('/delivery/{token}/start', [DeliveryApiController::class, 'start'])->middleware('throttle:20,1')->name('api.delivery.start');
 Route::post('/delivery/{token}/fail', [DeliveryApiController::class, 'fail'])->middleware('throttle:10,1')->name('api.delivery.fail');
 Route::post('/delivery/{token}/complete', [DeliveryApiController::class, 'complete'])->middleware('throttle:10,1')->name('api.delivery.complete');
+Route::post('/delivery/{token}/payment-attempt', [DeliveryApiController::class, 'createPaymentAttempt'])->middleware('throttle:10,1')->name('api.delivery.payment-attempt');
+Route::get('/delivery/{token}/payment-status', [DeliveryApiController::class, 'paymentStatus'])->middleware('throttle:30,1')->name('api.delivery.payment-status');
 
 // Authentication Routes
 Route::prefix('auth')->group(function () {

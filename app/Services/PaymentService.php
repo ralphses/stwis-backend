@@ -4,6 +4,8 @@ namespace App\Services;
 
 use App\Models\Order;
 use App\Models\Transaction;
+use App\Models\PaymentAttempt;
+use App\Services\Payments\PaymentProviderRegistry;
 use App\Utils\Utils;
 use Exception;
 use Illuminate\Http\Request;
@@ -20,11 +22,58 @@ class PaymentService
 
     public function __construct()
     {
-        $this->createCashierUrl = env('CREATE_CASHIER_URL', 'https://testapi.opaycheckout.com/api/v1/international/cashier/create');
+        $this->createCashierUrl = env('OPAY_CREATE_URL', env('CREATE_CASHIER_URL', 'https://testapi.opaycheckout.com/api/v1/international/cashier/create'));
         $this->statusUrl = env('OPAY_STATUS_URL', 'https://testapi.opaycheckout.com/api/v1/international/cashier/status');
         $this->publicKey = env('OPAY_PUBLIC_KEY', '');
-        $this->secretKey = env('OPAY_SECRETE_KEY', '');
+        $this->secretKey = env('OPAY_SECRET_KEY', env('OPAY_SECRETE_KEY', ''));
         $this->merchantId = env('OPAY_MERCHANT_ID', '');
+    }
+
+    /** Create and initiate a provider-neutral payment attempt. */
+    public function initiateForOrder(Order $order, string $provider, string $purpose = 'ONLINE_CHECKOUT', array $customer = []): array
+    {
+        $registry = app(PaymentProviderRegistry::class);
+        if (!$registry->enabled($provider, $purpose)) {
+            return ['success' => false, 'message' => strtoupper($provider) . ' is not enabled.', 'payment_url' => null];
+        }
+
+        $attempt = $order->paymentAttempts()->create([
+            'provider' => strtolower($provider),
+            'purpose' => $purpose,
+            'status' => 'CREATED',
+            'amount' => $order->amount_due ?: $order->total_price,
+            'currency' => 'NGN',
+            'merchant_reference' => $order->reference . '-' . strtolower($provider) . '-' . bin2hex(random_bytes(5)),
+            'initiated_at' => now(),
+        ]);
+        $result = $registry->get($provider)->initiatePayment($order, $attempt, $customer);
+        $attempt->update([
+            'status' => ($result['success'] ?? false) ? 'PENDING' : 'FAILED',
+            'payment_url' => $result['payment_url'] ?? null,
+            'gateway_reference' => $result['gateway_reference'] ?? null,
+            'gateway_order_number' => $result['gateway_order_no'] ?? null,
+            'failure_reason' => ($result['success'] ?? false) ? null : ($result['message'] ?? 'Payment initiation failed'),
+        ]);
+        return array_merge($result, ['attempt_reference' => $attempt->merchant_reference, 'provider' => strtolower($provider)]);
+    }
+
+    public function initiateOpayAttempt(Order $order, PaymentAttempt $attempt, array $customer = []): array
+    {
+        $result = $this->initiatePayment($order, array_merge($customer, ['gateway_reference' => $attempt->merchant_reference]));
+        if ($result['success'] ?? false) {
+            $attempt->update(['gateway_order_number' => $result['gateway_order_no'] ?? null]);
+        }
+        return $result;
+    }
+
+    public function verifyOpayAttempt(Order $order, PaymentAttempt $attempt): array
+    {
+        return $this->verifyPaymentStatus($order);
+    }
+
+    public function verifyAttempt(Order $order, PaymentAttempt $attempt): array
+    {
+        return app(PaymentProviderRegistry::class)->get($attempt->provider)->verifyPayment($order, $attempt);
     }
 
     /**
@@ -61,8 +110,9 @@ class PaymentService
             // Amount in kobo (total * 100)
             $totalAmountKobo = (int) round((float) $order->total_price * 100);
 
+            $gatewayReference = $extraData['gateway_reference'] ?? $order->reference;
             $payload = [
-                'reference' => $order->reference,
+                'reference' => $gatewayReference,
                 'amount' => [
                     'total' => (string) $totalAmountKobo,
                     'currency' => 'NGN',
@@ -79,7 +129,7 @@ class PaymentService
                 'product' => [
                     'description' => $order->description ?: "Order #{$order->order_no}",
                     'name' => "Order #{$order->order_no}",
-                    'reference' => $order->reference,
+                    'reference' => $gatewayReference,
                 ],
             ];
 
@@ -155,7 +205,7 @@ class PaymentService
 
             $payload = [
                 'country' => 'NG',
-                'reference' => $order->reference,
+                'reference' => $order->paymentAttempts()->latest()->value('merchant_reference') ?: $order->reference,
             ];
 
             ksort($payload);
@@ -179,6 +229,7 @@ class PaymentService
 
                 if ($opayStatus === 'SUCCESS') {
                     $this->markOrderAsPaid($order, $data['data']);
+                    $order->paymentAttempts()->latest()->first()?->update(['status' => 'PAID', 'verified_at' => now(), 'gateway_reference' => $data['data']['transactionId'] ?? null]);
                     return [
                         'success' => true,
                         'status' => 'paid',
@@ -247,48 +298,59 @@ class PaymentService
      */
     public function processWebhook(Request $request): array
     {
-        $merchantId = (string) $request->header('merchantId', '');
-        if (!$merchantId || !hash_equals((string) $this->merchantId, $merchantId)) {
-            Log::warning('Rejected payment webhook with invalid merchant ID.');
-            throw new Exception('Invalid payment webhook.');
+        return $this->processOpayCallback($request);
+    }
+
+    public function processOpayCallback(Request $request): array
+    {
+        $body = $request->json()->all();
+        $payload = $body['payload'] ?? [];
+        $signature = (string) ($body['sha512'] ?? '');
+        if (!$payload || !$signature || $this->secretKey === '') throw new Exception('Invalid payment webhook signature.');
+
+        $canonical = sprintf(
+            '{Amount:"%s",Currency:"%s",Reference:"%s",Refunded:%s,Status:"%s",Timestamp:"%s",Token:"%s",TransactionID:"%s"}',
+            $payload['amount'] ?? '', $payload['currency'] ?? '', $payload['reference'] ?? '',
+            !empty($payload['refunded']) ? 'true' : 'false', $payload['status'] ?? '',
+            $payload['timestamp'] ?? '', $payload['token'] ?? '', $payload['transactionId'] ?? ''
+        );
+        if (!hash_equals(strtolower(hash_hmac('sha3-512', $canonical, $this->secretKey)), strtolower($signature))) {
+            throw new Exception('Invalid payment webhook signature.');
         }
 
-        if (!$request->header('X-Opay-Tranid')) {
-            Log::warning('Rejected payment webhook without transaction ID.');
-            throw new Exception('Invalid payment webhook.');
-        }
-
-        $payload = $request->json()->all();
-        Log::info('Received OPay webhook notification.', [
-            'transaction_id' => $request->header('X-Opay-Tranid'),
-            'status' => $payload['status'] ?? null,
-        ]);
-
-        $reference = $payload['reference']
-            ?? $payload['outOrderNo']
-            ?? $payload['orderNo']
-            ?? ($payload['data']['reference'] ?? null);
-        $status = strtoupper($payload['status'] ?? ($payload['data']['status'] ?? ''));
+        $reference = $payload['reference'] ?? null;
+        $status = strtoupper((string) ($payload['status'] ?? ''));
 
         if (!$reference) {
             return ['success' => false, 'message' => 'Missing reference in webhook payload'];
         }
 
-        $order = Order::where('reference', $reference)->first();
+        $attempt = PaymentAttempt::where('merchant_reference', $reference)->first();
+        $order = $attempt?->order ?: Order::where('reference', $reference)->first();
         if (!$order) {
             return ['success' => false, 'message' => 'Order not found'];
         }
+        if (($payload['currency'] ?? 'NGN') !== 'NGN' || ($attempt && (int) round((float) $attempt->amount * 100) !== (int) ($payload['amount'] ?? -1))) {
+            throw new Exception('Payment amount or currency mismatch.');
+        }
 
-        if ($status === 'SUCCESS') {
+        if ($status === 'SUCCESS' && empty($payload['refunded'])) {
             // Do not trust the callback body. Confirm the status directly with OPay.
             $verification = $this->verifyPaymentStatus($order);
             if (!$verification['success'] || ($verification['status'] ?? '') !== 'paid') {
                 throw new Exception('Payment could not be verified.');
             }
 
+            $attempt?->update(['status' => 'PAID', 'gateway_reference' => $payload['transactionId'] ?? null, 'verified_at' => now()]);
             return ['success' => true, 'message' => 'Order payment recorded successfully'];
         }
 
+        $attempt?->update(['status' => in_array($status, ['FAILED', 'CLOSE'], true) ? 'FAILED' : 'PENDING']);
         return ['success' => true, 'message' => 'Webhook received with status: ' . $status];
+    }
+
+    public function processProviderCallback(string $provider, Request $request): array
+    {
+        return app(PaymentProviderRegistry::class)->get($provider)->processCallback($request);
     }
 }

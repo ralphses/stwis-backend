@@ -26,12 +26,14 @@ class Order extends Model
         'order_status',
         'payment_status',
         'payment_method',
+        'payment_gateway',
         'delivery_status',
         'estimated_delivery_date',
         'delivered_at',
         'amount_due',
         'amount_collected',
         'delivery_payment_method',
+        'delivery_payment_gateway',
         'delivery_payment_reference',
         'delivery_failure_reason',
         'shipping_address',
@@ -72,5 +74,10 @@ class Order extends Model
     public function deliveryEvents(): HasMany
     {
         return $this->hasMany(DeliveryEvent::class);
+    }
+
+    public function paymentAttempts(): HasMany
+    {
+        return $this->hasMany(PaymentAttempt::class);
     }
 }

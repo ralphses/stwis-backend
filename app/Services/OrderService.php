@@ -140,8 +140,9 @@ class OrderService
         ?int $userId = null,
         string $paymentMethod = Utils::PAYMENT_METHOD_ONLINE,
         ?string $deliveryMethod = null
+        , ?string $paymentGateway = null
     ): ?Order {
-        return DB::transaction(function () use ($customerCart, $orderSource, $transactionType, $userId) {
+        return DB::transaction(function () use ($customerCart, $orderSource, $transactionType, $userId, $paymentMethod, $deliveryMethod, $paymentGateway) {
             $uid = $userId ?: ($customerCart->getUserId() ?: (auth()->id() ?? 1));
 
             $rawItems = $customerCart->getItems();
@@ -192,6 +193,7 @@ class OrderService
                 'description' => "Order purchase via {$orderSource}",
                 'status' => Utils::STATUS_CREATED,
                 'payment_method' => $paymentMethod,
+                'payment_gateway' => $paymentGateway,
                 'amount' => $totalPrice,
                 'fee' => 0,
                 'user_id' => $uid,

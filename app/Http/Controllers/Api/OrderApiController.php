@@ -182,6 +182,7 @@ class OrderApiController extends Controller
             'address' => 'required|string',
             'delivery_method' => 'nullable|string',
             'payment_method' => 'required|string|in:online,on_delivery',
+            'payment_gateway' => 'nullable|string|in:opay,9psb',
             'notes' => 'nullable|string|max:1000',
             'items' => 'nullable|array|max:50',
             'items.*.reference' => 'nullable|string|max:191',
@@ -191,6 +192,9 @@ class OrderApiController extends Controller
         ]);
 
         try {
+            if ($validated['payment_method'] === 'online' && empty($validated['payment_gateway'])) {
+                return response()->json(['success' => false, 'message' => 'Select an online payment provider.'], 422);
+            }
             $cartReference = $request->header('X-Cart-Reference', $request->get('cart_reference', ''));
             $customerCart = $this->cartService->getCartItems($cartReference);
             $rawItems = method_exists($customerCart, 'getItems') ? $customerCart->getItems() : [];
@@ -289,6 +293,7 @@ class OrderApiController extends Controller
                 $currentUser->id,
                 $paymentMethod,
                 $validated['delivery_method'] ?? null
+                , $validated['payment_gateway'] ?? null
             );
 
             if (!$order) {
@@ -313,7 +318,7 @@ class OrderApiController extends Controller
 
             $paymentResult = ['payment_url' => null];
             if ($paymentMethod !== Utils::PAYMENT_METHOD_ON_DELIVERY) {
-                $paymentResult = $this->paymentService->initiatePayment($order, [
+                $paymentResult = $this->paymentService->initiateForOrder($order, $validated['payment_gateway'] ?? 'opay', 'ONLINE_CHECKOUT', [
                     'name' => $shippingData['name'],
                     'email' => $validated['email'],
                     'phone' => $validated['phone'],
@@ -333,6 +338,8 @@ class OrderApiController extends Controller
                     'delivery_status' => $order->delivery_status,
                     'amount_due' => $order->amount_due,
                     'payment_url' => $paymentResult['payment_url'] ?? null,
+                    'payment_gateway' => $order->payment_gateway,
+                    'attempt_reference' => $paymentResult['attempt_reference'] ?? null,
                 ]
             ]);
         } catch (Exception $e) {

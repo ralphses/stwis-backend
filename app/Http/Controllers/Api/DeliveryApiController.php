@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\DeliveryAssignment;
 use App\Models\Order;
+use App\Services\PaymentService;
 use App\Utils\Utils;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -14,6 +15,33 @@ use Illuminate\Support\Str;
 
 class DeliveryApiController extends Controller
 {
+    public function createPaymentAttempt(Request $request, string $token): JsonResponse
+    {
+        $assignment = $this->findAssignment($token);
+        if (!$assignment) return $this->invalidAssignment();
+        $order = $assignment->order;
+        $provider = strtolower((string) $request->input('payment_gateway'));
+        if ($order->payment_method !== Utils::PAYMENT_METHOD_ON_DELIVERY || !in_array($provider, ['opay', '9psb'], true)) {
+            return response()->json(['success' => false, 'message' => 'Choose a supported delivery payment provider.'], 422);
+        }
+        if ($order->payment_status === Utils::PAYMENT_STATUS_PAID || $order->delivery_status === 'DELIVERED') {
+            return response()->json(['success' => false, 'message' => 'This order has already been paid or delivered.'], 422);
+        }
+        $result = app(PaymentService::class)->initiateForOrder($order, $provider, 'DELIVERY_COLLECTION');
+        return response()->json($result, ($result['success'] ?? false) ? 200 : 422);
+    }
+
+    public function paymentStatus(string $token): JsonResponse
+    {
+        $assignment = $this->findAssignment($token);
+        if (!$assignment) return $this->invalidAssignment();
+        $order = $assignment->order;
+        $attempt = $order->paymentAttempts()->where('purpose', 'DELIVERY_COLLECTION')->latest()->first();
+        if (!$attempt) return response()->json(['success' => true, 'data' => ['status' => 'NONE', 'payment_status' => $order->payment_status]]);
+        $result = app(PaymentService::class)->verifyAttempt($order, $attempt);
+        return response()->json(['success' => true, 'data' => ['status' => $attempt->fresh()->status, 'payment_status' => $order->fresh()->payment_status, 'amount_collected' => $order->fresh()->amount_collected], 'message' => $result['message'] ?? '']);
+    }
+
     public function assign(Request $request, string $reference): JsonResponse
     {
         $validated = $request->validate([
@@ -167,7 +195,9 @@ class DeliveryApiController extends Controller
         $validated = $request->validate([
             'otp' => 'required|string|size:6',
             'amount_collected' => 'nullable|numeric|min:0',
-            'payment_method' => 'nullable|string|in:Cash,Transfer,POS',
+            'payment_method' => 'nullable|string|in:Cash,Transfer,POS,Gateway',
+            'payment_gateway' => 'nullable|string|in:opay,9psb',
+            'payment_attempt_reference' => 'nullable|string|max:191',
             'payment_reference' => 'nullable|string|max:191',
         ]);
 
@@ -191,6 +221,13 @@ class DeliveryApiController extends Controller
             return response()->json(['success' => false, 'message' => 'Prepaid order payment has not been confirmed.'], 422);
         }
         $amountCollected = (float) ($validated['amount_collected'] ?? 0);
+        if ($isPod && ($validated['payment_method'] ?? '') === 'Gateway') {
+            $attempt = $order->paymentAttempts()->where('purpose', 'DELIVERY_COLLECTION')->where('merchant_reference', $validated['payment_attempt_reference'] ?? '')->first();
+            if (!$attempt || $attempt->status !== 'PAID' || $attempt->provider !== ($validated['payment_gateway'] ?? '')) {
+                return response()->json(['success' => false, 'message' => 'Gateway payment must be verified before delivery can be completed.'], 422);
+            }
+            $amountCollected = (float) $attempt->amount;
+        }
         if ($isPod && $amountCollected < (float) $order->amount_due) {
             return response()->json(['success' => false, 'message' => 'Collected amount is below the amount due.'], 422);
         }
@@ -207,6 +244,7 @@ class DeliveryApiController extends Controller
                 'amount_due' => 0,
                 'delivery_payment_method' => $isPod ? ($validated['payment_method'] ?? null) : null,
                 'delivery_payment_reference' => $isPod ? ($validated['payment_reference'] ?? null) : null,
+                'delivery_payment_gateway' => $isPod ? ($validated['payment_gateway'] ?? null) : null,
             ]);
             if ($isPod && $order->transaction_id) {
                 $order->transaction()->update(['payment_method' => $validated['payment_method'] ?? Utils::PAYMENT_METHOD_ON_DELIVERY, 'status' => Utils::STATUS_COMPLETED]);
@@ -256,8 +294,10 @@ class DeliveryApiController extends Controller
                 'order_status' => $order->order_status,
                 'delivery_status' => $order->delivery_status,
                 'payment_method' => $order->payment_method,
+                'payment_gateway' => $order->payment_gateway,
                 'payment_status' => $order->payment_status,
                 'amount_due' => $order->amount_due,
+                'delivery_payment_gateway' => $order->delivery_payment_gateway,
                 'shipping' => $order->shipping,
                 'items' => $order->orderProducts,
             ],

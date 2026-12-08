@@ -52,7 +52,8 @@ class PaymentApiController extends Controller
                 return response()->json(['success' => false, 'message' => 'Forbidden'], 403);
             }
 
-            $result = $this->paymentService->initiatePayment($order);
+            $provider = strtolower((string) ($request->input('payment_gateway') ?: $order->payment_gateway ?: 'opay'));
+            $result = $this->paymentService->initiateForOrder($order, $provider, 'ONLINE_CHECKOUT');
 
             if ($result['success']) {
                 return response()->json([
@@ -64,6 +65,8 @@ class PaymentApiController extends Controller
                         'amount' => $order->total_price,
                         'payment_url' => $result['payment_url'],
                         'gateway_order_no' => $result['gateway_order_no'] ?? null,
+                        'attempt_reference' => $result['attempt_reference'] ?? null,
+                        'provider' => $result['provider'] ?? $provider,
                     ],
                 ]);
             }
@@ -117,7 +120,9 @@ class PaymentApiController extends Controller
                     'order_no' => $order->order_no,
                     'total_price' => $order->total_price,
                     'payment_status' => $order->fresh()->payment_status,
+                    'payment_gateway' => $order->fresh()->payment_gateway,
                     'order_status' => $order->fresh()->order_status,
+                    'attempt_reference' => $order->paymentAttempts()->latest()->value('merchant_reference'),
                 ],
             ]);
         } catch (Exception $e) {
@@ -146,6 +151,29 @@ class PaymentApiController extends Controller
                 'success' => false,
                 'message' => 'Webhook processing failed.',
             ], 500);
+        }
+    }
+
+    public function retry(Request $request, string $reference): JsonResponse
+    {
+        $order = Order::where('reference', $reference)->firstOrFail();
+        if (!$this->canAccessOrder($request, $order)) return response()->json(['success' => false, 'message' => 'Forbidden'], 403);
+        $provider = strtolower((string) $request->input('payment_gateway', $order->payment_gateway ?: 'opay'));
+        $result = $this->paymentService->initiateForOrder($order, $provider, 'ONLINE_CHECKOUT');
+        return response()->json($result, ($result['success'] ?? false) ? 200 : 422);
+    }
+
+    public function opayWebhook(Request $request): JsonResponse
+    {
+        return $this->webhook($request);
+    }
+
+    public function ninePsbWebhook(Request $request): JsonResponse
+    {
+        try {
+            return response()->json($this->paymentService->processProviderCallback('9psb', $request));
+        } catch (Exception $e) {
+            return response()->json(['success' => false, 'message' => 'Webhook processing failed.'], 400);
         }
     }
 
