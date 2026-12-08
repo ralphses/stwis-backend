@@ -46,7 +46,21 @@ class PaymentService
             'merchant_reference' => $order->reference . '-' . strtolower($provider) . '-' . bin2hex(random_bytes(5)),
             'initiated_at' => now(),
         ]);
-        $result = $registry->get($provider)->initiatePayment($order, $attempt, $customer);
+        try {
+            $result = $registry->get($provider)->initiatePayment($order, $attempt, $customer);
+        } catch (\Throwable $e) {
+            Log::error('Payment provider initiation failed.', [
+                'provider' => strtolower($provider),
+                'purpose' => $purpose,
+                'order_reference' => $order->reference,
+                'error' => $e->getMessage(),
+            ]);
+            $result = [
+                'success' => false,
+                'message' => $e->getMessage(),
+                'payment_url' => null,
+            ];
+        }
         $attempt->update([
             'status' => ($result['success'] ?? false) ? 'PENDING' : 'FAILED',
             'payment_url' => $result['payment_url'] ?? null,

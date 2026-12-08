@@ -343,11 +343,33 @@ class OrderApiController extends Controller
                     'attempt_reference' => $paymentResult['attempt_reference'] ?? null,
                 ]
             ]);
-        } catch (Exception $e) {
-            Log::error("API place order error: " . $e->getMessage());
+        } catch (\Throwable $e) {
+            Log::error("API place order error: " . $e->getMessage(), [
+                'payment_method' => $request->input('payment_method'),
+                'payment_gateway' => $request->input('payment_gateway'),
+                'cart_reference' => $request->input('cart_reference'),
+                'trace' => $e->getTraceAsString(),
+            ]);
+            $rawMessage = $e->getMessage();
+            $message = match (true) {
+                str_contains($rawMessage, 'payment_attempts') || str_contains($rawMessage, 'payment_gateway')
+                    || str_contains($rawMessage, 'delivery_payment_gateway')
+                    => 'Payment database updates are not applied on the server. Run the latest Laravel migrations and try again.',
+                str_contains($rawMessage, 'Insufficient stock') || str_contains($rawMessage, 'unavailable')
+                    => $rawMessage,
+                str_contains($rawMessage, 'cart is empty')
+                    => 'Your cart is empty or has expired. Refresh the cart and try again.',
+                str_contains($rawMessage, '9PSB') || str_contains($rawMessage, 'OPay')
+                    => $rawMessage,
+                app()->environment('local')
+                    => $rawMessage,
+                default
+                    => 'Order placement failed. Please try again or choose another payment method.',
+            };
+
             return response()->json([
                 'success' => false,
-                    'message' => 'Order placement failed.'
+                'message' => $message,
             ], 500);
         }
     }
