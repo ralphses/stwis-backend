@@ -4,6 +4,8 @@ namespace App\Services;
 
 use App\Utils\CustomerCart;
 use App\Utils\Utils;
+use App\Models\Product;
+use InvalidArgumentException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 
@@ -53,8 +55,17 @@ class CartService
         $cart = $this->getUserCart($cartReference);
         $items = $cart->getItems();
 
+        $product = $this->findProduct($productId);
+        if (!$product || !$product->active) {
+            throw new InvalidArgumentException('This product is no longer available.');
+        }
+
         // Update item quantity or add new item
-        $items[$productId] = ($items[$productId] ?? 0) + $quantity;
+        $newQuantity = (int) ($items[$product->reference] ?? 0) + $quantity;
+        if ($newQuantity > (int) $product->quantity) {
+            throw new InvalidArgumentException("Only {$product->quantity} unit(s) of {$product->title} are available.");
+        }
+        $items[$product->reference] = $newQuantity;
 
         $cart->setItems($items);
         $cart->setTotal($this->resolveCartTotal($items));
@@ -69,6 +80,18 @@ class CartService
     public function updateCartItems(array $newQuantities, string $cartReference = ""): void
     {
         $cart = $this->getUserCart($cartReference);
+
+        foreach ($newQuantities as $productId => $quantity) {
+            $quantity = (int) $quantity;
+            if ($quantity <= 0) continue;
+            $product = $this->findProduct((string) $productId);
+            if (!$product || !$product->active) {
+                throw new InvalidArgumentException('One or more products are no longer available.');
+            }
+            if ($quantity > (int) $product->quantity) {
+                throw new InvalidArgumentException("Only {$product->quantity} unit(s) of {$product->title} are available.");
+            }
+        }
 
         $cart->setItems($newQuantities);
         $cart->setTotal($this->resolveCartTotal($newQuantities));
@@ -130,6 +153,14 @@ class CartService
     {
         $key = $this->getCartKey();
         Cache::put($key, $cart, now()->addDays(30));
+    }
+
+    private function findProduct(string $productId): ?Product
+    {
+        return Product::query()
+            ->where('reference', $productId)
+            ->orWhere('id', is_numeric($productId) ? (int) $productId : -1)
+            ->first();
     }
 
 }

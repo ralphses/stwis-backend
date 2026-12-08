@@ -75,6 +75,8 @@ class CartApiController extends Controller
                     'total' => $totalAmount,
                 ]
             ]);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
         } catch (Exception $e) {
             Log::error("API Cart index error: " . $e->getMessage());
             return response()->json([
@@ -149,6 +151,8 @@ class CartApiController extends Controller
                 'success' => true,
                 'message' => 'Product added to cart'
             ]);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
         } catch (Exception $e) {
             Log::error("API Cart add error: " . $e->getMessage());
             return response()->json([
