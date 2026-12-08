@@ -109,7 +109,10 @@ class PaymentApiController extends Controller
                 return response()->json(['success' => false, 'message' => 'Forbidden'], 403);
             }
 
-            $result = $this->paymentService->verifyPaymentStatus($order);
+            $attempt = $order->paymentAttempts()->latest()->first();
+            $result = $attempt && strtolower((string) $attempt->provider) === '9psb'
+                ? $this->paymentService->verifyAttempt($order, $attempt)
+                : $this->paymentService->verifyPaymentStatus($order);
 
             return response()->json([
                 'success' => $result['success'],

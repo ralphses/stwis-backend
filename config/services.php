@@ -38,6 +38,12 @@ return [
     'payment_gateways' => [
         'opay_enabled' => env('PAYMENT_GATEWAY_OPAY_ENABLED', true),
         'nine_psb_enabled' => env('PAYMENT_GATEWAY_9PSB_ENABLED', false),
+        'nine_psb_base_url' => env('NINE_PSB_BASE_URL'),
+        'nine_psb_public_key' => env('NINE_PSB_PUBLIC_KEY'),
+        'nine_psb_private_key' => env('NINE_PSB_PRIVATE_KEY'),
+        'nine_psb_business_code' => env('NINE_PSB_BUSINESS_CODE'),
+        'nine_psb_amount_unit' => env('NINE_PSB_AMOUNT_UNIT', 'naira'),
+        'nine_psb_expiry_minutes' => env('NINE_PSB_EXPIRY_MINUTES', 30),
     ],
 
     'google' => [
