@@ -205,7 +205,10 @@ class OrderApiController extends Controller
                 $uid = auth()->id() ?? $request->user()?->id;
                 $cachedRecord = \Illuminate\Support\Facades\DB::table('cache')
                     ->where('key', 'like', "user_cart_{$uid}_%")
-                    ->latest()
+                    // The Laravel database cache table has no created_at column.
+                    // Expiration is the available timestamp-like field and keeps
+                    // the newest active cart fallback first.
+                    ->orderByDesc('expiration')
                     ->first();
                 if ($cachedRecord) {
                     $cachedCart = \Illuminate\Support\Facades\Cache::get($cachedRecord->key);
