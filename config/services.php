@@ -35,6 +35,11 @@ return [
         ],
     ],
 
+    'payment_gateways' => [
+        'opay_enabled' => env('PAYMENT_GATEWAY_OPAY_ENABLED', true),
+        'nine_psb_enabled' => env('PAYMENT_GATEWAY_9PSB_ENABLED', false),
+    ],
+
     'google' => [
         'client_id' => env('GOOGLE_CLIENT_ID'),
         'client_secret' => env('GOOGLE_CLIENT_SECRET'),

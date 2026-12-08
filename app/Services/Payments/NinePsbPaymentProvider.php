@@ -42,7 +42,7 @@ class NinePsbPaymentProvider implements PaymentProvider
 
     private function enabled(): bool
     {
-        return filter_var(env('PAYMENT_GATEWAY_9PSB_ENABLED', false), FILTER_VALIDATE_BOOLEAN);
+        return filter_var(config('services.payment_gateways.nine_psb_enabled', false), FILTER_VALIDATE_BOOLEAN);
     }
 
     private function guard(): void
