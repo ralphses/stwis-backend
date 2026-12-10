@@ -265,7 +265,8 @@ class OrderService
                 $quantity = (int) $line->quantity;
 
                 if (!$product || $product->quantity < $quantity) {
-                    throw new Exception("Insufficient stock for {$product?->title ?: 'one or more products'}.");
+                    $productTitle = $product?->title ?: 'one or more products';
+                    throw new Exception("Insufficient stock for {$productTitle}.");
                 }
 
                 $product->decrement('quantity', $quantity);
