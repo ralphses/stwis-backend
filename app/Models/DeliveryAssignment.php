@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class DeliveryAssignment extends Model
 {
     protected $fillable = [
-        'order_id', 'delivery_person_name', 'delivery_person_phone', 'token_hash',
+        'order_id', 'delivery_person_name', 'delivery_person_phone', 'token_hash', 'token_ciphertext',
         'token_expires_at', 'status', 'assigned_by', 'assigned_at', 'started_at',
         'completed_at', 'revoked_at', 'otp_hash', 'otp_expires_at', 'otp_attempts',
     ];

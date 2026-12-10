@@ -114,6 +114,7 @@ Route::prefix('admin')->middleware(['auth', \App\Http\Middleware\EnsureAdmin::cl
     Route::post('/orders/{reference}/delivery/assign', [DeliveryApiController::class, 'assign'])->name('api.admin.delivery.assign');
     Route::post('/orders/{reference}/delivery/revoke', [DeliveryApiController::class, 'revoke'])->name('api.admin.delivery.revoke');
     Route::get('/orders/{reference}/delivery/timeline', [DeliveryApiController::class, 'timeline'])->name('api.admin.delivery.timeline');
+    Route::post('/orders/{reference}/delivery/reissue-link', [DeliveryApiController::class, 'reissueLink'])->name('api.admin.delivery.reissue-link');
     Route::get('/users', [UserApiController::class, 'index'])->name('api.admin.users');
     Route::put('/users/{reference}', [UserApiController::class, 'updateUser'])->name('api.admin.users.update');
     Route::put('/users/{reference}/status', [UserApiController::class, 'toggleStatus'])->name('api.admin.users.status');

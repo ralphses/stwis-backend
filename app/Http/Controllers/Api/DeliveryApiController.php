@@ -11,6 +11,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Str;
 
 class DeliveryApiController extends Controller
@@ -63,6 +64,7 @@ class DeliveryApiController extends Controller
             'delivery_person_name' => $validated['delivery_person_name'],
             'delivery_person_phone' => $validated['delivery_person_phone'],
             'token_hash' => hash('sha256', $rawToken),
+            'token_ciphertext' => Crypt::encryptString($rawToken),
             'token_expires_at' => now()->addDays($validated['expires_in_days'] ?? 7),
             'status' => 'ASSIGNED',
             'assigned_by' => $request->user()->id,
@@ -114,6 +116,27 @@ class DeliveryApiController extends Controller
                 'assignments' => $order->deliveryAssignments->map(fn($a) => $this->assignmentPayload($a)),
                 'events' => $order->deliveryEvents,
             ],
+        ]);
+    }
+
+    public function reissueLink(Request $request, string $reference): JsonResponse
+    {
+        $order = Order::where('reference', $reference)->firstOrFail();
+        $assignment = $order->deliveryAssignments()->whereNull('revoked_at')->latest()->first();
+        if (!$assignment) {
+            return response()->json(['success' => false, 'message' => 'Assign a delivery person before sharing a delivery link.'], 422);
+        }
+
+        $rawToken = Str::random(64);
+        $assignment->update([
+            'token_hash' => hash('sha256', $rawToken),
+            'token_ciphertext' => Crypt::encryptString($rawToken),
+            'token_expires_at' => now()->addDays(7),
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'data' => ['delivery_url' => $this->deliveryUrl($assignment->fresh())],
         ]);
     }
 
@@ -285,7 +308,20 @@ class DeliveryApiController extends Controller
             'assigned_at' => $assignment->assigned_at,
             'started_at' => $assignment->started_at,
             'completed_at' => $assignment->completed_at,
+            'delivery_url' => $this->deliveryUrl($assignment),
         ];
+    }
+
+    private function deliveryUrl(DeliveryAssignment $assignment): ?string
+    {
+        if (!$assignment->token_ciphertext) return null;
+
+        try {
+            $token = Crypt::decryptString($assignment->token_ciphertext);
+            return rtrim(env('FRONTEND_URL', 'https://stwis.com'), '/') . '/delivery/' . $token;
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     private function deliveryPayload(DeliveryAssignment $assignment): array
