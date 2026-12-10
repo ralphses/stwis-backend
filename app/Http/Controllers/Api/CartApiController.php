@@ -184,8 +184,8 @@ class CartApiController extends Controller
             Log::error("API Cart update error: " . $e->getMessage());
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to update cart',
-            ], 500);
+                'message' => $e instanceof \InvalidArgumentException ? $e->getMessage() : 'Failed to update cart',
+            ], $e instanceof \InvalidArgumentException ? 422 : 500);
         }
     }
 
