@@ -10,6 +10,7 @@ use App\Services\OrderService;
 use App\Services\OrderShippingService;
 use App\Services\PaymentService;
 use App\Services\ProductService;
+use App\Services\GeneralSettingsService;
 use App\Utils\Utils;
 use Exception;
 use Illuminate\Http\JsonResponse;
@@ -23,19 +24,22 @@ class OrderApiController extends Controller
     protected OrderShippingService $orderShippingService;
     protected PaymentService $paymentService;
     protected ProductService $productService;
+    protected GeneralSettingsService $generalSettingsService;
 
     public function __construct(
         CartService $cartService,
         OrderService $orderService,
         OrderShippingService $orderShippingService,
         PaymentService $paymentService,
-        ProductService $productService
+        ProductService $productService,
+        GeneralSettingsService $generalSettingsService
     ) {
         $this->cartService = $cartService;
         $this->orderService = $orderService;
         $this->orderShippingService = $orderShippingService;
         $this->paymentService = $paymentService;
         $this->productService = $productService;
+        $this->generalSettingsService = $generalSettingsService;
     }
 
     /**
@@ -182,7 +186,7 @@ class OrderApiController extends Controller
             'lga' => 'required|string',
             'address' => 'required|string',
             'delivery_method' => 'nullable|string',
-            'payment_method' => 'required|string|in:online,on_delivery',
+            'payment_method' => 'required|string|in:online,on_delivery,whatsapp',
             'payment_gateway' => 'nullable|string|in:opay,9psb',
             'notes' => 'nullable|string|max:1000',
             'items' => 'nullable|array|max:50',
@@ -195,6 +199,10 @@ class OrderApiController extends Controller
         try {
             if ($validated['payment_method'] === 'online' && empty($validated['payment_gateway'])) {
                 return response()->json(['success' => false, 'message' => 'Select an online payment provider.'], 422);
+            }
+            $isWhatsapp = $validated['payment_method'] === 'whatsapp';
+            if ($isWhatsapp && !$this->generalSettingsService->getWhatsappOrderNumber()) {
+                return response()->json(['success' => false, 'message' => 'WhatsApp checkout is not configured.'], 422);
             }
             $cartReference = $request->header('X-Cart-Reference', $request->get('cart_reference', ''));
             $customerCart = $this->cartService->getCartItems($cartReference);
@@ -286,13 +294,15 @@ class OrderApiController extends Controller
                 ]);
             }
 
-            $paymentMethod = $validated['payment_method'] === 'on_delivery'
-                ? Utils::PAYMENT_METHOD_ON_DELIVERY
-                : Utils::PAYMENT_METHOD_ONLINE;
+            $paymentMethod = match ($validated['payment_method']) {
+                'on_delivery' => Utils::PAYMENT_METHOD_ON_DELIVERY,
+                'whatsapp' => Utils::PAYMENT_METHOD_WHATSAPP,
+                default => Utils::PAYMENT_METHOD_ONLINE,
+            };
 
             $order = $this->orderService->placeOrder(
                 $customerCart,
-                Utils::ORDER_SOURCE_WEB,
+                $isWhatsapp ? Utils::ORDER_SOURCE_WHATSAPP : Utils::ORDER_SOURCE_WEB,
                 Utils::TRANSACTION_TYPE_PURCHASE,
                 $currentUser->id,
                 $paymentMethod,
@@ -321,13 +331,24 @@ class OrderApiController extends Controller
             $this->cartService->clearCart($cartReference);
 
             $paymentResult = ['payment_url' => null];
-            if ($paymentMethod !== Utils::PAYMENT_METHOD_ON_DELIVERY) {
+            if ($paymentMethod !== Utils::PAYMENT_METHOD_ON_DELIVERY && !$isWhatsapp) {
                 $paymentResult = $this->paymentService->initiateForOrder($order, $validated['payment_gateway'] ?? 'opay', 'ONLINE_CHECKOUT', [
                     'name' => $shippingData['name'],
                     'email' => $validated['email'],
                     'phone' => $validated['phone'],
                 ]);
             }
+
+            $order->load(['orderProducts.product', 'shipping']);
+            $whatsappItems = $order->orderProducts->map(function ($line) {
+                $unitPrice = (float) $line->amount / max(1, (int) $line->quantity);
+                return [
+                    'title' => $line->product?->title ?: 'Product',
+                    'quantity' => (int) $line->quantity,
+                    'unit_price' => $unitPrice,
+                    'line_amount' => (float) $line->amount,
+                ];
+            })->values();
 
             return response()->json([
                 'success' => true,
@@ -344,6 +365,26 @@ class OrderApiController extends Controller
                     'payment_url' => $paymentResult['payment_url'] ?? null,
                     'payment_gateway' => $order->payment_gateway,
                     'attempt_reference' => $paymentResult['attempt_reference'] ?? null,
+                    'whatsapp_phone' => $isWhatsapp ? $this->generalSettingsService->getWhatsappOrderNumber() : null,
+                    'whatsapp_order' => $isWhatsapp ? [
+                        'order_reference' => $order->reference,
+                        'order_no' => $order->order_no,
+                        'total_price' => (float) $order->total_price,
+                        'items' => $whatsappItems,
+                        'customer' => [
+                            'name' => $shippingData['name'],
+                            'phone' => $validated['phone'],
+                            'email' => $validated['email'],
+                        ],
+                        'delivery' => [
+                            'address' => $shippingData['address'] ?? '',
+                            'address2' => $shippingData['address2'] ?? '',
+                            'landmark' => $shippingData['landmark'] ?? '',
+                            'lga' => $shippingData['lga'] ?? '',
+                            'state' => $shippingData['state'] ?? '',
+                            'notes' => $shippingData['additionalInfo'] ?? '',
+                        ],
+                    ] : null,
                 ]
             ]);
         } catch (\Throwable $e) {
@@ -400,11 +441,6 @@ class OrderApiController extends Controller
                 'payment_status' => 'nullable|string|in:paid,unpaid',
             ]);
 
-            if (!empty($validated['payment_status'])
-                && auth()->user()?->role !== Utils::USER_ROLE_SUPER_ADMIN) {
-                return response()->json(['success' => false, 'message' => 'Only a Super Admin may change payment status.'], 403);
-            }
-
             $newStatus = $validated['order_status'] ?? ($validated['status'] ?? null);
             $previousOrderStatus = $order->order_status;
             if ($newStatus) {
@@ -418,8 +454,25 @@ class OrderApiController extends Controller
                 };
             }
 
-            if (!empty($validated['payment_status'])) {
-                $order->payment_status = $validated['payment_status'];
+            if (($validated['payment_status'] ?? null) === Utils::PAYMENT_STATUS_PAID
+                && $order->payment_status !== Utils::PAYMENT_STATUS_PAID) {
+                try {
+                    $this->paymentService->markOrderAsPaid($order);
+                    $order->refresh();
+                } catch (\Throwable $e) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => $e->getMessage(),
+                    ], 422);
+                }
+            } elseif (($validated['payment_status'] ?? null) === Utils::PAYMENT_STATUS_UNPAID
+                && $order->payment_status === Utils::PAYMENT_STATUS_PAID) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'A paid order cannot be changed back to unpaid because its stock has already been deducted.',
+                ], 422);
+            } elseif (($validated['payment_status'] ?? null) === Utils::PAYMENT_STATUS_UNPAID) {
+                $order->payment_status = Utils::PAYMENT_STATUS_UNPAID;
             }
 
             if (auth()->check()) {

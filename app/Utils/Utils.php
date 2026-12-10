@@ -32,6 +32,7 @@ class Utils
     public const PAYMENT_METHOD_ONLINE_TRANSFER = "Online Transfer";
     public const PAYMENT_METHOD_BANK_TRANSFER = "Bank Transfer";
     public const PAYMENT_METHOD_ON_DELIVERY = "On Delivery";
+    public const PAYMENT_METHOD_WHATSAPP = "WhatsApp";
 
 
     //Payment status

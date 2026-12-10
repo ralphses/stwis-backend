@@ -15,6 +15,7 @@ use App\Http\Controllers\Api\CouponApiController;
 use App\Http\Controllers\Api\ReviewApiController;
 use App\Http\Controllers\Api\PartnerApiController;
 use App\Http\Controllers\Api\DeliveryApiController;
+use App\Http\Controllers\Api\StorefrontSettingsApiController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -30,6 +31,7 @@ use Illuminate\Support\Facades\Route;
 // Public Storefront & General Routes
 Route::get('/home', [SiteApiController::class, 'home'])->name('api.home');
 Route::post('/newsletter', [SiteApiController::class, 'newsletter'])->name('api.newsletter');
+Route::get('/checkout/whatsapp-config', [StorefrontSettingsApiController::class, 'whatsappConfig'])->name('api.checkout.whatsapp-config');
 
 // Public Catalog Routes
 Route::prefix('shop')->group(function () {
@@ -105,6 +107,7 @@ Route::prefix('user')->middleware('auth')->group(function () {
 
 // Admin Users & Products Routes
 Route::prefix('admin')->middleware(['auth', \App\Http\Middleware\EnsureAdmin::class])->group(function () {
+    Route::put('/storefront-settings', [StorefrontSettingsApiController::class, 'update'])->name('api.admin.storefront-settings.update');
     Route::get('/orders', [OrderApiController::class, 'index'])->name('api.admin.orders.index');
     Route::put('/orders/{reference}/status', [OrderApiController::class, 'updateStatus'])->name('api.admin.orders.updateStatus');
     Route::put('/orders/{reference}', [OrderApiController::class, 'updateStatus'])->name('api.admin.orders.update');

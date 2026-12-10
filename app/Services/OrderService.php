@@ -139,8 +139,8 @@ class OrderService
         string $transactionType = Utils::TRANSACTION_TYPE_PURCHASE,
         ?int $userId = null,
         string $paymentMethod = Utils::PAYMENT_METHOD_ONLINE,
-        ?string $deliveryMethod = null
-        , ?string $paymentGateway = null
+        ?string $deliveryMethod = null,
+        ?string $paymentGateway = null
     ): ?Order {
         return DB::transaction(function () use ($customerCart, $orderSource, $transactionType, $userId, $paymentMethod, $deliveryMethod, $paymentGateway) {
             $uid = $userId ?: ($customerCart->getUserId() ?: (auth()->id() ?? 1));
@@ -239,11 +239,39 @@ class OrderService
                     'reference' => Str::uuid()->toString(),
                 ]);
 
-                // Decrement inventory stock safely
-                $product->decrement('quantity', $qty);
             }
 
             return $order;
+        });
+    }
+
+    /**
+     * Deduct inventory exactly once when an order becomes paid.
+     */
+    public function deductStockForPaidOrder(Order $order): void
+    {
+        DB::transaction(function () use ($order) {
+            $lockedOrder = Order::with('orderProducts')
+                ->whereKey($order->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($lockedOrder->stock_deducted) {
+                return;
+            }
+
+            foreach ($lockedOrder->orderProducts as $line) {
+                $product = Product::whereKey($line->product_id)->lockForUpdate()->first();
+                $quantity = (int) $line->quantity;
+
+                if (!$product || $product->quantity < $quantity) {
+                    throw new Exception("Insufficient stock for {$product?->title ?: 'one or more products'}.");
+                }
+
+                $product->decrement('quantity', $quantity);
+            }
+
+            $lockedOrder->forceFill(['stock_deducted' => true])->save();
         });
     }
 

@@ -11,6 +11,7 @@ use Exception;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\DB;
 
 class PaymentService
 {
@@ -307,17 +308,21 @@ class PaymentService
      */
     public function markOrderAsPaid(Order $order, array $gatewayData = []): void
     {
-        $order->update([
-            'payment_status' => Utils::PAYMENT_STATUS_PAID,
-            'order_status' => Utils::STATUS_PENDING, // Ready for processing / fulfillment
-            'amount_due' => 0,
-        ]);
+        DB::transaction(function () use ($order) {
+            app(OrderService::class)->deductStockForPaidOrder($order);
 
-        if ($order->transaction_id) {
-            Transaction::where('id', $order->transaction_id)->update([
-                'status' => Utils::STATUS_COMPLETED,
+            $order->update([
+                'payment_status' => Utils::PAYMENT_STATUS_PAID,
+                'order_status' => Utils::STATUS_PENDING,
+                'amount_due' => 0,
             ]);
-        }
+
+            if ($order->transaction_id) {
+                Transaction::where('id', $order->transaction_id)->update([
+                    'status' => Utils::STATUS_COMPLETED,
+                ]);
+            }
+        });
     }
 
     /**

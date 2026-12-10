@@ -1,6 +1,9 @@
 <?php
 
 return [
+    'whatsapp' => [
+        'order_number' => env('WHATSAPP_ORDER_NUMBER'),
+    ],
 
     /*
     |--------------------------------------------------------------------------

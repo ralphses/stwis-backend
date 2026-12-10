@@ -82,7 +82,7 @@ class DeliveryApiController extends Controller
             'message' => 'Delivery person assigned successfully.',
             'data' => [
                 'assignment' => $this->assignmentPayload($assignment),
-                'delivery_url' => rtrim(env('FRONTEND_URL', 'https://stwis-frontend.vercel.app'), '/') . '/delivery/' . $rawToken,
+                'delivery_url' => rtrim(env('FRONTEND_URL', 'https://stwis.com'), '/') . '/delivery/' . $rawToken,
             ],
         ], 201);
     }
@@ -104,14 +104,14 @@ class DeliveryApiController extends Controller
 
     public function timeline(Request $request, string $reference): JsonResponse
     {
-        $order = Order::with(['deliveryAssignments' => fn ($q) => $q->latest(), 'deliveryEvents' => fn ($q) => $q->latest()])
+        $order = Order::with(['deliveryAssignments' => fn($q) => $q->latest(), 'deliveryEvents' => fn($q) => $q->latest()])
             ->where('reference', $reference)->firstOrFail();
 
         return response()->json([
             'success' => true,
             'data' => [
                 'order' => $order,
-                'assignments' => $order->deliveryAssignments->map(fn ($a) => $this->assignmentPayload($a)),
+                'assignments' => $order->deliveryAssignments->map(fn($a) => $this->assignmentPayload($a)),
                 'events' => $order->deliveryEvents,
             ],
         ]);
@@ -234,6 +234,11 @@ class DeliveryApiController extends Controller
 
         $previousDeliveryStatus = $order->delivery_status;
         DB::transaction(function () use ($assignment, $order, $validated, $amountCollected, $isPod, $previousDeliveryStatus) {
+            if ($isPod && $order->payment_status !== Utils::PAYMENT_STATUS_PAID) {
+                app(PaymentService::class)->markOrderAsPaid($order);
+                $order->refresh();
+            }
+
             $assignment->update(['status' => 'DELIVERED', 'completed_at' => now()]);
             $order->update([
                 'order_status' => 'DELIVERED',

@@ -25,6 +25,7 @@ class Order extends Model
         'total_delivery_cost',
         'order_status',
         'payment_status',
+        'stock_deducted',
         'payment_method',
         'payment_gateway',
         'delivery_status',
@@ -39,6 +40,10 @@ class Order extends Model
         'shipping_address',
         'delivery_method',
         'coupon_applied',
+    ];
+
+    protected $casts = [
+        'stock_deducted' => 'boolean',
     ];
 
     public function user(): BelongsTo

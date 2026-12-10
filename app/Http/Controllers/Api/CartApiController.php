@@ -39,7 +39,7 @@ class CartApiController extends Controller
         try {
             $cartReference = $request->header('X-Cart-Reference', $request->get('cart_reference', ''));
             $customerCart = $this->cartService->getCartItems($cartReference) ?? collect();
-            
+
             $rawItems = method_exists($customerCart, 'getItems') ? $customerCart->getItems() : [];
             $cartProducts = $this->productService->getCartProducts($rawItems);
 
