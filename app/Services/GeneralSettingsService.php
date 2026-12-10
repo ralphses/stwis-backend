@@ -86,4 +86,64 @@ class GeneralSettingsService
 
         return preg_match('/^234\d{10}$/', $digits) ? $digits : null;
     }
+
+    public function getSocialProviders(): array
+    {
+        $settings = GeneralSettings::query()->first();
+
+        return [
+            'google' => (bool) ($settings?->google_login_enabled ?? true) && $this->isSocialProviderConfigured('google'),
+            'facebook' => (bool) ($settings?->facebook_login_enabled ?? false) && $this->isSocialProviderConfigured('facebook'),
+        ];
+    }
+
+    public function getSocialProviderConfiguration(): array
+    {
+        return [
+            'google' => [
+                'enabled' => $this->getSocialProviders()['google'],
+                'configured' => $this->isSocialProviderConfigured('google'),
+            ],
+            'facebook' => [
+                'enabled' => $this->getSocialProviders()['facebook'],
+                'configured' => $this->isSocialProviderConfigured('facebook'),
+            ],
+        ];
+    }
+
+    public function isSocialProviderEnabled(string $provider): bool
+    {
+        return (bool) ($this->getSocialProviders()[$provider] ?? false);
+    }
+
+    public function isSocialProviderConfigured(string $provider): bool
+    {
+        return match ($provider) {
+            'google' => filled(config('services.google.client_id'))
+                && filled(config('services.google.client_secret'))
+                && filled(config('services.google.redirect')),
+            'facebook' => filled(config('services.facebook.client_id'))
+                && filled(config('services.facebook.client_secret'))
+                && filled(config('services.facebook.redirect')),
+            default => false,
+        };
+    }
+
+    public function saveSocialProviders(array $providers): array
+    {
+        foreach (['google', 'facebook'] as $provider) {
+            if (($providers[$provider] ?? false) && !$this->isSocialProviderConfigured($provider)) {
+                throw new \InvalidArgumentException(ucfirst($provider) . ' login cannot be enabled until its OAuth credentials and redirect URI are configured.');
+            }
+        }
+
+        $settings = GeneralSettings::query()->first() ?? new GeneralSettings();
+        $settings->fill([
+            'google_login_enabled' => (bool) ($providers['google'] ?? false),
+            'facebook_login_enabled' => (bool) ($providers['facebook'] ?? false),
+        ]);
+        $settings->save();
+
+        return $this->getSocialProviders();
+    }
 }

@@ -13,15 +13,29 @@ use App\Http\Controllers\Auth\VerifyEmailController;
 use App\Http\Controllers\Auth\VerifyOtpController;
 use Illuminate\Support\Facades\Route;
 use Laravel\Socialite\Facades\Socialite;
+use App\Services\GeneralSettingsService;
 
 Route::middleware('guest')->group(function () {
 
-    Route::get('/auth/redirect', function () {
+    Route::get('/auth/redirect', function (GeneralSettingsService $settingsService) {
+        if (!$settingsService->isSocialProviderEnabled('google')) {
+            return redirect()->to(rtrim(env('FRONTEND_URL', 'http://localhost:3000'), '/') . '/login?error=social_provider_disabled');
+        }
         return Socialite::driver('google')->redirect();
     })->name("socialite.redirect");
 
+    Route::get('/auth/{provider}/redirect', function (string $provider, GeneralSettingsService $settingsService) {
+        if (!in_array($provider, ['google', 'facebook'], true) || !$settingsService->isSocialProviderEnabled($provider)) {
+            return redirect()->to(rtrim(env('FRONTEND_URL', 'http://localhost:3000'), '/') . '/login?error=social_provider_disabled');
+        }
+        return Socialite::driver($provider)->redirect();
+    })->name('socialite.provider.redirect');
+
     Route::get('/login/oauth2/code/google', [AuthenticatedSessionController::class, 'google'])
         ->name('socialite.login.google');
+
+    Route::get('/login/oauth2/code/facebook', [AuthenticatedSessionController::class, 'facebook'])
+        ->name('socialite.login.facebook');
 
     Route::get('register', [RegisteredUserController::class, 'create'])
         ->name('register');

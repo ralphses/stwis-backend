@@ -61,4 +61,30 @@ class StorefrontSettingsApiController extends Controller
             return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
         }
     }
+
+    public function socialProviders(): JsonResponse
+    {
+        return response()->json([
+            'success' => true,
+            'data' => ['providers' => $this->settingsService->getSocialProviderConfiguration()],
+        ]);
+    }
+
+    public function updateSocialProviders(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'google' => 'required|boolean',
+            'facebook' => 'required|boolean',
+        ]);
+
+        try {
+            return response()->json([
+                'success' => true,
+                'message' => 'Social login settings saved successfully.',
+                'data' => ['providers' => $this->settingsService->saveSocialProviders($validated)],
+            ]);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+        }
+    }
 }

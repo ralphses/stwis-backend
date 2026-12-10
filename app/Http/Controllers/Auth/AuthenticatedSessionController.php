@@ -14,6 +14,7 @@ use Illuminate\Support\Str;
 use Illuminate\View\View;
 use App\Models\User;
 use Laravel\Socialite\Facades\Socialite;
+use App\Services\GeneralSettingsService;
 
 class AuthenticatedSessionController extends Controller
 {
@@ -56,9 +57,23 @@ class AuthenticatedSessionController extends Controller
      */
     public function google(Request $request): RedirectResponse
     {
+        return $this->social($request, 'google');
+    }
+
+    public function facebook(Request $request): RedirectResponse
+    {
+        return $this->social($request, 'facebook');
+    }
+
+    private function social(Request $request, string $provider): RedirectResponse
+    {
         try {
-            $googleUser = Socialite::driver('google')->user();
-            $email = Str::lower(trim((string) $googleUser->getEmail()));
+            if (!app(GeneralSettingsService::class)->isSocialProviderEnabled($provider)) {
+                return $this->googleFailure('social_provider_disabled');
+            }
+
+            $socialUser = Socialite::driver($provider)->user();
+            $email = Str::lower(trim((string) $socialUser->getEmail()));
 
             if ($email === '') {
                 return $this->googleFailure('google_email_missing');
@@ -74,20 +89,20 @@ class AuthenticatedSessionController extends Controller
             if (!$user) {
                 $user = User::query()->create([
                     'reference' => Str::uuid()->toString(),
-                    'name' => $googleUser->getName() ?: $email,
+                    'name' => $socialUser->getName() ?: $email,
                     'email' => $email,
                     'password' => Str::uuid()->toString(),
                     'password_login_enabled' => false,
                     'email_verified_at' => now(),
-                    'google_id' => $googleUser->getId(),
-                    'avatar' => $googleUser->getAvatar(),
+                    'google_id' => $provider === 'google' ? $socialUser->getId() : null,
+                    'avatar' => $socialUser->getAvatar(),
                     'role' => Utils::USER_ROLE_CUSTOMER,
                     'status' => Utils::USER_STATUS_ACTIVE,
                 ]);
             } else {
                 $user->forceFill([
-                    'google_id' => $googleUser->getId() ?: $user->google_id,
-                    'avatar' => $googleUser->getAvatar() ?: $user->avatar,
+                    'google_id' => $provider === 'google' ? ($socialUser->getId() ?: $user->google_id) : $user->google_id,
+                    'avatar' => $socialUser->getAvatar() ?: $user->avatar,
                     'email_verified_at' => $user->email_verified_at ?: now(),
                 ])->save();
             }

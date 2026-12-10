@@ -14,9 +14,17 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Password as PasswordFacade;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
+use App\Services\GeneralSettingsService;
 
 class AuthApiController extends Controller
 {
+    public function socialProviders(GeneralSettingsService $settingsService): JsonResponse
+    {
+        return response()->json([
+            'success' => true,
+            'data' => ['providers' => $settingsService->getSocialProviders()],
+        ]);
+    }
     /**
      * Initialize the browser session and return a CSRF token for API writes.
      */

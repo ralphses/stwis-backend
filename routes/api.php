@@ -91,6 +91,7 @@ Route::prefix('auth')->group(function () {
     Route::post('/logout', [AuthApiController::class, 'logout'])->middleware('auth')->name('api.auth.logout');
     Route::get('/user', [AuthApiController::class, 'user'])->middleware('auth')->name('api.auth.user');
     Route::post('/forgot-password', [AuthApiController::class, 'forgotPassword'])->middleware('throttle:3,10')->name('api.auth.forgotPassword');
+    Route::get('/social-providers', [AuthApiController::class, 'socialProviders'])->name('api.auth.social-providers');
 });
 
 // User Orders Route (accessible with token, session or header verification)
@@ -108,6 +109,8 @@ Route::prefix('user')->middleware('auth')->group(function () {
 // Admin Users & Products Routes
 Route::prefix('admin')->middleware(['auth', \App\Http\Middleware\EnsureAdmin::class])->group(function () {
     Route::put('/storefront-settings', [StorefrontSettingsApiController::class, 'update'])->name('api.admin.storefront-settings.update');
+    Route::get('/social-providers', [StorefrontSettingsApiController::class, 'socialProviders'])->name('api.admin.social-providers');
+    Route::put('/social-providers', [StorefrontSettingsApiController::class, 'updateSocialProviders'])->name('api.admin.social-providers.update');
     Route::get('/orders', [OrderApiController::class, 'index'])->name('api.admin.orders.index');
     Route::put('/orders/{reference}/status', [OrderApiController::class, 'updateStatus'])->name('api.admin.orders.updateStatus');
     Route::put('/orders/{reference}', [OrderApiController::class, 'updateStatus'])->name('api.admin.orders.update');
