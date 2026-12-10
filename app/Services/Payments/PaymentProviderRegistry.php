@@ -17,16 +17,13 @@ class PaymentProviderRegistry
 
     public function enabled(string $provider, string $purpose = 'ONLINE_CHECKOUT'): bool
     {
-        if (strtolower($provider) === 'opay') {
-            return $this->booleanSetting('PAYMENT_GATEWAY_OPAY_ENABLED', config('services.payment_gateways.opay_enabled', true));
-        }
-        return strtolower($provider) === '9psb'
-            && $this->booleanSetting('PAYMENT_GATEWAY_9PSB_ENABLED', config('services.payment_gateways.nine_psb_enabled', false));
-    }
+        $channel = match (strtolower($provider)) {
+            'opay' => 'opay',
+            '9psb' => 'nine_psb',
+            default => null,
+        };
 
-    private function booleanSetting(string $key, mixed $configured): bool
-    {
-        $runtimeValue = $_ENV[$key] ?? $_SERVER[$key] ?? getenv($key);
-        return filter_var($runtimeValue !== false && $runtimeValue !== '' ? $runtimeValue : $configured, FILTER_VALIDATE_BOOLEAN);
+        return $channel !== null
+            && app(\App\Services\GeneralSettingsService::class)->isPaymentChannelEnabled($channel);
     }
 }
