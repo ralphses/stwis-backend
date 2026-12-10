@@ -32,6 +32,37 @@ class GeneralSettingsService
         return $this->normalizeWhatsappNumber($stored ?: (string) config('services.whatsapp.order_number', env('WHATSAPP_ORDER_NUMBER', '')));
     }
 
+    public function getPaymentChannels(): array
+    {
+        $settings = GeneralSettings::query()->first();
+
+        return [
+            'opay' => $settings?->opay_enabled ?? true,
+            'nine_psb' => $settings?->nine_psb_enabled ?? false,
+            'on_delivery' => $settings?->on_delivery_enabled ?? true,
+            'whatsapp' => ($settings?->whatsapp_enabled ?? true) && (bool) $this->getWhatsappOrderNumber(),
+        ];
+    }
+
+    public function isPaymentChannelEnabled(string $channel): bool
+    {
+        return (bool) ($this->getPaymentChannels()[$channel] ?? false);
+    }
+
+    public function savePaymentChannels(array $channels): array
+    {
+        $settings = GeneralSettings::query()->first() ?? new GeneralSettings();
+        $settings->fill([
+            'opay_enabled' => (bool) ($channels['opay'] ?? false),
+            'nine_psb_enabled' => (bool) ($channels['nine_psb'] ?? false),
+            'on_delivery_enabled' => (bool) ($channels['on_delivery'] ?? false),
+            'whatsapp_enabled' => (bool) ($channels['whatsapp'] ?? false),
+        ]);
+        $settings->save();
+
+        return $this->getPaymentChannels();
+    }
+
     public function saveWhatsappOrderNumber(string $number): string
     {
         $normalized = $this->normalizeWhatsappNumber($number);

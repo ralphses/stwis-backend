@@ -204,6 +204,15 @@ class OrderApiController extends Controller
             if ($isWhatsapp && !$this->generalSettingsService->getWhatsappOrderNumber()) {
                 return response()->json(['success' => false, 'message' => 'WhatsApp checkout is not configured.'], 422);
             }
+
+            $channel = match ($validated['payment_method']) {
+                'online' => $validated['payment_gateway'] === '9psb' ? 'nine_psb' : 'opay',
+                'on_delivery' => 'on_delivery',
+                'whatsapp' => 'whatsapp',
+            };
+            if (!$this->generalSettingsService->isPaymentChannelEnabled($channel)) {
+                return response()->json(['success' => false, 'message' => 'This payment channel is currently unavailable.'], 422);
+            }
             $cartReference = $request->header('X-Cart-Reference', $request->get('cart_reference', ''));
             $customerCart = $this->cartService->getCartItems($cartReference);
             $rawItems = method_exists($customerCart, 'getItems') ? $customerCart->getItems() : [];
