@@ -130,7 +130,6 @@ class PaymentService
             }
             $returnUrl = $extraData['return_url'] ?? ($frontendUrl . '/checkout/payment-status?reference=' . $order->reference);
             $callbackUrl = $extraData['callback_url'] ?? url('/api/payment/webhook');
-            $cancelUrl = $extraData['cancel_url'] ?? ($frontendUrl . '/checkout');
 
             // Resolve customer info
             $order->loadMissing(['user', 'shipping']);
@@ -154,7 +153,6 @@ class PaymentService
                 'country' => 'NG',
                 'returnUrl' => $returnUrl,
                 'callbackUrl' => $callbackUrl,
-                'cancelUrl' => $cancelUrl,
                 'userInfo' => [
                     'userEmail' => $customerEmail,
                     'userMobile' => $customerPhone,
