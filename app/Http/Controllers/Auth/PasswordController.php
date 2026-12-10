@@ -21,7 +21,8 @@ class PasswordController extends Controller
         ]);
 
         $request->user()->update([
-            'password' => Hash::make($validated['password']),
+            'password' => $validated['password'],
+            'password_login_enabled' => true,
         ]);
 
         return back()->with('status', 'password-updated');

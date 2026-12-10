@@ -9,10 +9,8 @@ use Exception;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
-use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use App\Models\User;
 use Laravel\Socialite\Facades\Socialite;
@@ -59,43 +57,66 @@ class AuthenticatedSessionController extends Controller
     public function google(Request $request): RedirectResponse
     {
         try {
-            // Get the authenticated user from Google
             $googleUser = Socialite::driver('google')->user();
+            $email = Str::lower(trim((string) $googleUser->getEmail()));
 
-            // Find or create the user
-            $user = User::query()->firstOrCreate(
-                ['email' => $googleUser->getEmail()],
-                [
-                    'name' => $googleUser->getName(),
-                    'password' => Hash::make(Str::uuid()), // Use a random UUID as a password placeholder
+            if ($email === '') {
+                return $this->googleFailure('google_email_missing');
+            }
+
+            $user = User::query()->whereRaw('LOWER(email) = ?', [$email])->first();
+
+            if ($user && $user->status !== Utils::USER_STATUS_ACTIVE) {
+                Log::warning('Blocked Google login for inactive user', ['user_id' => $user->id]);
+                return $this->googleFailure('account_inactive');
+            }
+
+            if (!$user) {
+                $user = User::query()->create([
+                    'reference' => Str::uuid()->toString(),
+                    'name' => $googleUser->getName() ?: $email,
+                    'email' => $email,
+                    'password' => Str::uuid()->toString(),
+                    'password_login_enabled' => false,
                     'email_verified_at' => now(),
                     'google_id' => $googleUser->getId(),
                     'avatar' => $googleUser->getAvatar(),
-                ]
-            );
-
-            // Update the user's status if needed
-            if ($user->status !== Utils::USER_STATUS_ACTIVE) {
-                $user->update([
+                    'role' => Utils::USER_ROLE_CUSTOMER,
                     'status' => Utils::USER_STATUS_ACTIVE,
-                    'password' => Hash::make(Str::uuid()), // Ensure password security
                 ]);
+            } else {
+                $user->forceFill([
+                    'google_id' => $googleUser->getId() ?: $user->google_id,
+                    'avatar' => $googleUser->getAvatar() ?: $user->avatar,
+                    'email_verified_at' => $user->email_verified_at ?: now(),
+                ])->save();
             }
 
-            // Log the user in
             Auth::login($user, true);
-            
-            $frontendUrl = env('FRONTEND_URL', 'http://localhost:3000');
-            return redirect()->to($frontendUrl . '/dashboard');
+            $request->session()->regenerate();
+
+            return redirect()->to($this->dashboardUrl($user));
 
         } catch (Exception $e) {
-            Log::error($e->getMessage());
-
-            // Handle exceptions with validation error
-            throw ValidationException::withMessages([
-                'google_token' => trans('auth.failed'),
-            ]);
+            Log::error('Google authentication failed', ['exception' => $e]);
+            return $this->googleFailure('google_auth_failed');
         }
+    }
+
+    private function dashboardUrl(User $user): string
+    {
+        $path = match ($user->role) {
+            Utils::USER_ROLE_ADMIN, Utils::USER_ROLE_SUPER_ADMIN => '/admin/dashboard',
+            Utils::USER_ROLE_PARTNER => '/partner/dashboard',
+            default => '/dashboard',
+        };
+
+        return rtrim(env('FRONTEND_URL', 'http://localhost:3000'), '/') . $path;
+    }
+
+    private function googleFailure(string $code): RedirectResponse
+    {
+        return redirect()->to(rtrim(env('FRONTEND_URL', 'http://localhost:3000'), '/') . '/login?error=' . urlencode($code));
     }
 
     /**

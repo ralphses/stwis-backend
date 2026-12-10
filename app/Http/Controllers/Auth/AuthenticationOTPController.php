@@ -43,7 +43,10 @@ class AuthenticationOTPController extends Controller
 
             // Retrieve the user and update the password
             $user = $this->userService->findUserByPhone($otpUserPhone);
-            $user->update(['password' => Hash::make($validatedData['password'])]);
+            $user->update([
+                'password' => $validatedData['password'],
+                'password_login_enabled' => true,
+            ]);
 
             return redirect()->route('login')->with('success', 'Password reset successfully. Please Login.');
         } catch (Exception $exception) {

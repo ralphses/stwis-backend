@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use App\Models\User;
 
 class LoginRequest extends FormRequest
 {
@@ -48,6 +49,14 @@ class LoginRequest extends FormRequest
         $credentials = filter_var($loginInput, FILTER_VALIDATE_EMAIL)
             ? ['email' => $loginInput]
             : ['phone' => $loginInput];
+
+        $user = User::query()->where(array_key_first($credentials), $loginInput)->first();
+        if ($user && !$user->password_login_enabled) {
+            throw ValidationException::withMessages([
+                'login' => 'This account uses Google sign-in. Reset your password first to enable password login, or continue with Google.',
+                'code' => 'PASSWORD_RESET_REQUIRED',
+            ]);
+        }
 
         if (! Auth::attempt(array_merge($credentials, ['password' => $this->input('password')]), $this->boolean('remember'))) {
             RateLimiter::hit($this->throttleKey());

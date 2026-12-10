@@ -61,7 +61,10 @@ class NewPasswordController extends Controller
 
             // Retrieve the user and update the password
             $user = $this->userService->getUserByEmail($email);
-            $user->update(['password' => Hash::make($request->input('password'))]);
+            $user->update([
+                'password' => $request->input('password'),
+                'password_login_enabled' => true,
+            ]);
 
             return redirect()->route('login')->with('success', 'Password reset successfully. Please Login.');
 

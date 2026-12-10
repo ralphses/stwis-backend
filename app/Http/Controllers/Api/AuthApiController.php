@@ -38,6 +38,15 @@ class AuthApiController extends Controller
             'password' => 'required|string',
         ]);
 
+        $user = User::query()->whereRaw('LOWER(email) = ?', [strtolower(trim($credentials['email']))])->first();
+        if ($user && !$user->password_login_enabled) {
+            return response()->json([
+                'success' => false,
+                'code' => 'PASSWORD_RESET_REQUIRED',
+                'message' => 'This account uses Google sign-in. Reset your password first to enable password login, or continue with Google.',
+            ], 403);
+        }
+
         if (Auth::attempt($credentials, $request->boolean('remember', true))) {
             $request->session()->regenerate();
             $user = Auth::user();
@@ -62,6 +71,7 @@ class AuthApiController extends Controller
                         'role' => $user->role,
                         'status' => $user->status,
                         'phone' => $user->phone,
+                        'password_login_enabled' => (bool) $user->password_login_enabled,
                     ]
                 ]
             ]);
@@ -92,6 +102,7 @@ class AuthApiController extends Controller
                 'email' => $validated['email'],
                 'phone' => $validated['phone'] ?? null,
                 'password' => Hash::make($validated['password']),
+                'password_login_enabled' => true,
                 'role' => Utils::USER_ROLE_CUSTOMER,
                 'status' => Utils::USER_STATUS_ACTIVE,
             ]);
@@ -110,6 +121,7 @@ class AuthApiController extends Controller
                         'email' => $user->email,
                         'role' => $user->role,
                         'status' => $user->status,
+                        'password_login_enabled' => (bool) $user->password_login_enabled,
                     ]
                 ]
             ], 201);
@@ -163,6 +175,7 @@ class AuthApiController extends Controller
                     'status' => $user->status,
                     'phone' => $user->phone,
                     'address' => $user->address,
+                    'password_login_enabled' => (bool) $user->password_login_enabled,
                 ]
             ]
         ]);
