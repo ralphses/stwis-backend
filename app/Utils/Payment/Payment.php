@@ -11,7 +11,6 @@ class Payment
     public Amount $amount;
     public string $returnUrl;
     public string $callbackUrl;
-    public string $cancelUrl;
     public string $displayName;
     public string $sn;
     public UserInfo $userInfo;
@@ -27,7 +26,6 @@ class Payment
         $this->amount = $amount;
         $this->returnUrl = route("payment.success");
         $this->callbackUrl = route("payment.success");
-        $this->cancelUrl = route("checkout");
         $this->displayName = "";
         $this->userInfo = $userInfo;
         $this->product = $product;
