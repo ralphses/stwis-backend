@@ -124,7 +124,10 @@ class PaymentService
                     'payment_url' => null,
                 ];
             }
-            $frontendUrl = rtrim(env('FRONTEND_URL', 'http://localhost:3000'), '/');
+            $frontendUrl = rtrim(trim((string) env('FRONTEND_URL', 'https://stwis.com')), '/');
+            if (!preg_match('/^https:\/\/[^\s]+$/i', $frontendUrl)) {
+                $frontendUrl = 'https://stwis.com';
+            }
             $returnUrl = $extraData['return_url'] ?? ($frontendUrl . '/checkout/payment-status?reference=' . $order->reference);
             $callbackUrl = $extraData['callback_url'] ?? url('/api/payment/webhook');
             $cancelUrl = $extraData['cancel_url'] ?? ($frontendUrl . '/checkout');
