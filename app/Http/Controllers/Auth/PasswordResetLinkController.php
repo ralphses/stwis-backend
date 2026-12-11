@@ -10,7 +10,6 @@ use App\Services\UserService;
 use App\Utils\Utils;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Password;
 use Illuminate\View\View;
 
 class PasswordResetLinkController extends Controller
@@ -40,7 +39,10 @@ class PasswordResetLinkController extends Controller
         $identifier = $data['email_or_phone'] ?? $data['email'];
 
         if (filter_var($identifier, FILTER_VALIDATE_EMAIL)) {
-            Password::sendResetLink(['email' => $identifier]);
+            $user = $this->userService->getUserByEmail($identifier);
+            if ($user) {
+                PasswordResetEvent::dispatch($user, $user->email);
+            }
 
             return back()->with('success', 'If an account exists, reset instructions have been sent.');
         }
@@ -75,16 +77,11 @@ class PasswordResetLinkController extends Controller
 
 //        dd($request->all());
 
-        // We will send the password reset link to this user. Once we have attempted
-        // to send the link, we will examine the response then see the message we
-        // need to show to the user. Finally, we'll send out a proper response.
-        $status = Password::sendResetLink(
-            $request->only('email')
-        );
+        $user = $this->userService->getUserByEmail($request->input('email'));
+        if ($user) {
+            PasswordResetEvent::dispatch($user, $user->email);
+        }
 
-        return $status == Password::RESET_LINK_SENT
-            ? back()->with('status', __($status))
-            : back()->withInput($request->only('email'))
-                ->withErrors(['email' => __($status)]);
+        return back()->with('status', 'If an account exists, reset instructions have been sent.');
     }
 }

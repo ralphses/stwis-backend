@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Events\PasswordResetEvent;
 use App\Models\User;
+use App\Services\UserService;
 use App\Utils\Utils;
 use Exception;
 use Illuminate\Http\JsonResponse;
@@ -11,13 +13,16 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Password as PasswordFacade;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
 use App\Services\GeneralSettingsService;
 
 class AuthApiController extends Controller
 {
+    public function __construct(private UserService $userService)
+    {
+    }
+
     public function socialProviders(GeneralSettingsService $settingsService): JsonResponse
     {
         return response()->json([
@@ -196,8 +201,12 @@ class AuthApiController extends Controller
     {
         $validated = $request->validate(['email' => 'required|email|max:255']);
 
-        // Always return the same response to prevent account enumeration.
-        PasswordFacade::sendResetLink(['email' => $validated['email']]);
+        // Use the application's custom reset flow so the token includes the
+        // is_otp flag and remains compatible with the reset page.
+        $user = $this->userService->getUserByEmail($validated['email']);
+        if ($user) {
+            PasswordResetEvent::dispatch($user, $user->email);
+        }
 
         return response()->json([
             'success' => true,
