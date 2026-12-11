@@ -52,7 +52,10 @@ class PasswordResetEventListener
 
     private function sendEmailNotification($user, string $token): void
     {
-        $confirmationUrl = route("password.reset", ["token" => $token, 'email' => $user->email]);
+        $confirmationUrl = rtrim((string) env('FRONTEND_URL', 'http://localhost:3000'), '/') . '/reset-password?' . http_build_query([
+            'token' => $token,
+            'email' => $user->email,
+        ]);
 
         Mail::to($user->email)->send(new PasswordResetConfirm($user, $confirmationUrl));
         Log::info("Email notification sent successfully to : $user->email.");

@@ -11,6 +11,7 @@ use Exception;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -211,6 +212,46 @@ class AuthApiController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'If an account exists with this email, password reset instructions have been sent.'
+        ]);
+    }
+
+    public function resetPassword(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'token' => 'required|string',
+            'email' => 'required|email|max:255',
+            'password' => ['required', 'confirmed', Password::defaults()],
+        ]);
+
+        try {
+            $token = Crypt::decrypt($validated['token']);
+        } catch (\Illuminate\Contracts\Encryption\DecryptException) {
+            return response()->json([
+                'success' => false,
+                'message' => 'The reset link is invalid or has expired. Please request a new password reset link.',
+            ], 422);
+        }
+
+        $user = $this->userService->getUserByEmail($validated['email']);
+        $authService = app(\App\Services\AuthService::class);
+
+        if (!is_string($token) || !$user) {
+            return response()->json([
+                'success' => false,
+                'message' => 'The reset link is invalid or has expired. Please request a new password reset link.',
+            ], 422);
+        }
+
+        if (!$authService->resetPassword($user, $validated['email'], $token, $validated['password'])) {
+            return response()->json([
+                'success' => false,
+                'message' => 'The reset link is invalid, expired, or has already been used. Please request a new password reset link.',
+            ], 422);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Password reset successfully. You can now sign in.',
         ]);
     }
 }

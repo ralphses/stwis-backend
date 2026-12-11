@@ -37,9 +37,44 @@ class AuthService
     {
         $record = DB::table($this->table)->where('email', $identifier)->first();
 
+        if (!$record || (bool) $record->is_otp) {
+            return false;
+        }
+
         $hashToVerify = $this->getHmac($token);
 
-        return $record && hash_equals($record->token, $hashToVerify);
+        return hash_equals($record->token, $hashToVerify) &&
+            \Illuminate\Support\Carbon::parse($record->created_at)->greaterThanOrEqualTo(now()->subMinutes((int) config('auth.passwords.users.expire', 60)));
+    }
+
+    public function resetPassword(User $user, string $identifier, #[SensitiveParameter] $token, string $password): bool
+    {
+        return DB::transaction(function () use ($user, $identifier, $token, $password): bool {
+            $record = DB::table($this->table)
+                ->where('email', $identifier)
+                ->where('is_otp', false)
+                ->lockForUpdate()
+                ->first();
+
+            if (!$record) {
+                return false;
+            }
+
+            $hashToVerify = $this->getHmac($token);
+            $isValid = hash_equals($record->token, $hashToVerify) &&
+                \Illuminate\Support\Carbon::parse($record->created_at)->greaterThanOrEqualTo(now()->subMinutes((int) config('auth.passwords.users.expire', 60)));
+
+            if (!$isValid) {
+                return false;
+            }
+
+            $user->update([
+                'password' => $password,
+                'password_login_enabled' => true,
+            ]);
+
+            return DB::table($this->table)->where('email', $identifier)->delete() === 1;
+        });
     }
 
     protected function deleteExisting(string $identifier): void

@@ -92,6 +92,7 @@ Route::prefix('auth')->group(function () {
     Route::post('/logout', [AuthApiController::class, 'logout'])->middleware('auth')->name('api.auth.logout');
     Route::get('/user', [AuthApiController::class, 'user'])->middleware('auth')->name('api.auth.user');
     Route::post('/forgot-password', [AuthApiController::class, 'forgotPassword'])->middleware('throttle:3,10')->name('api.auth.forgotPassword');
+    Route::post('/reset-password', [AuthApiController::class, 'resetPassword'])->middleware('throttle:5,10')->name('api.auth.resetPassword');
     Route::get('/social-providers', [AuthApiController::class, 'socialProviders'])->name('api.auth.social-providers');
 });
 

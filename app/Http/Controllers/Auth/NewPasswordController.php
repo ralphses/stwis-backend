@@ -59,12 +59,12 @@ class NewPasswordController extends Controller
                     ->withErrors(['email' => 'Invalid password reset token. Please try again.']);
             }
 
-            // Retrieve the user and update the password
+            // Retrieve the user and atomically update the password while consuming the token.
             $user = $this->userService->getUserByEmail($email);
-            $user->update([
-                'password' => $request->input('password'),
-                'password_login_enabled' => true,
-            ]);
+            if (!$user || !$this->authService->resetPassword($user, $email, $token, $request->input('password'))) {
+                return back()->withInput(['email' => $email])
+                    ->withErrors(['email' => 'Invalid or expired password reset token. Please try again.']);
+            }
 
             return redirect()->route('login')->with('success', 'Password reset successfully. Please Login.');
 

@@ -51,12 +51,15 @@ class PasswordResetTest extends TestCase
 
         $this->post('/forgot-password', ['email' => $user->email]);
 
-        Mail::assertSent(PasswordResetConfirm::class, function ($mail) {
+        Mail::assertSent(PasswordResetConfirm::class, function ($mail) use ($user) {
             $parts = parse_url($mail->confirmationUrl);
             parse_str($parts['query'] ?? '', $query);
-            $response = $this->get(($parts['path'] ?? '/reset-password') . '?' . http_build_query($query));
 
-            $response->assertStatus(200);
+            $expectedHost = parse_url(env('FRONTEND_URL', 'http://localhost:3000'), PHP_URL_HOST);
+            $this->assertSame($expectedHost, $parts['host'] ?? null);
+            $this->assertSame('/reset-password', $parts['path'] ?? null);
+            $this->assertNotEmpty($query['token'] ?? null);
+            $this->assertSame($user->email, $query['email'] ?? null);
 
             return true;
         });
@@ -73,17 +76,23 @@ class PasswordResetTest extends TestCase
         Mail::assertSent(PasswordResetConfirm::class, function ($mail) use ($user) {
             $parts = parse_url($mail->confirmationUrl);
             parse_str($parts['query'] ?? '', $query);
-            $token = rawurldecode(last(explode('/reset-password/', $parts['path'] ?? '')));
-            $response = $this->post('/reset-password', [
-                'token' => $token,
+            $response = $this->postJson('/api/auth/reset-password', [
+                'token' => $query['token'],
                 'email' => $query['email'] ?? $user->email,
                 'password' => 'password',
                 'password_confirmation' => 'password',
             ]);
 
             $response
-                ->assertSessionHasNoErrors()
-                ->assertRedirect(route('login'));
+                ->assertOk()
+                ->assertJson(['success' => true]);
+
+            $this->postJson('/api/auth/reset-password', [
+                'token' => $query['token'],
+                'email' => $query['email'] ?? $user->email,
+                'password' => 'password',
+                'password_confirmation' => 'password',
+            ])->assertStatus(422);
 
             return true;
         });
