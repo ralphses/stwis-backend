@@ -1,6 +1,9 @@
 <?php
 
 return [
+    'support' => [
+        'email' => env('SUPPORT_EMAIL', 'support@stwis.com'),
+    ],
     'whatsapp' => [
         'order_number' => env('WHATSAPP_ORDER_NUMBER'),
     ],

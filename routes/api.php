@@ -32,6 +32,7 @@ use Illuminate\Support\Facades\Route;
 Route::get('/home', [SiteApiController::class, 'home'])->name('api.home');
 Route::post('/newsletter', [SiteApiController::class, 'newsletter'])->name('api.newsletter');
 Route::get('/checkout/whatsapp-config', [StorefrontSettingsApiController::class, 'whatsappConfig'])->name('api.checkout.whatsapp-config');
+Route::get('/support/contact', [StorefrontSettingsApiController::class, 'supportContact'])->name('api.support.contact');
 
 // Public Catalog Routes
 Route::prefix('shop')->group(function () {
@@ -111,6 +112,12 @@ Route::prefix('admin')->middleware(['auth', \App\Http\Middleware\EnsureAdmin::cl
     Route::put('/storefront-settings', [StorefrontSettingsApiController::class, 'update'])->name('api.admin.storefront-settings.update');
     Route::get('/social-providers', [StorefrontSettingsApiController::class, 'socialProviders'])->name('api.admin.social-providers');
     Route::put('/social-providers', [StorefrontSettingsApiController::class, 'updateSocialProviders'])->name('api.admin.social-providers.update');
+    Route::get('/support-settings', [StorefrontSettingsApiController::class, 'supportSettings'])
+        ->can('isSuperAdmin', \App\Models\User::class)
+        ->name('api.admin.support-settings');
+    Route::put('/support-settings', [StorefrontSettingsApiController::class, 'updateSupportSettings'])
+        ->can('isSuperAdmin', \App\Models\User::class)
+        ->name('api.admin.support-settings.update');
     Route::get('/orders', [OrderApiController::class, 'index'])->name('api.admin.orders.index');
     Route::put('/orders/{reference}/status', [OrderApiController::class, 'updateStatus'])->name('api.admin.orders.updateStatus');
     Route::put('/orders/{reference}', [OrderApiController::class, 'updateStatus'])->name('api.admin.orders.update');

@@ -8,6 +8,7 @@ class GeneralSettings extends Model
 {
     protected $fillable = [
         'whatsapp_order_number',
+        'whatsapp_support_number',
         'opay_enabled',
         'nine_psb_enabled',
         'on_delivery_enabled',

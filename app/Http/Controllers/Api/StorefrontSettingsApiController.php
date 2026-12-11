@@ -25,6 +25,51 @@ class StorefrontSettingsApiController extends Controller
         ]);
     }
 
+    public function supportContact(): JsonResponse
+    {
+        $number = $this->settingsService->getWhatsappSupportNumber();
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'email' => config('services.support.email', 'support@stwis.com'),
+                'whatsapp' => [
+                    'enabled' => (bool) $number,
+                    'number' => $number,
+                ],
+            ],
+        ]);
+    }
+
+    public function supportSettings(): JsonResponse
+    {
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'whatsapp_support_number' => $this->settingsService->getWhatsappSupportNumber(),
+            ],
+        ]);
+    }
+
+    public function updateSupportSettings(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'whatsapp_support_number' => 'nullable|string|max:30',
+        ]);
+
+        try {
+            $number = $this->settingsService->saveWhatsappSupportNumber($validated['whatsapp_support_number'] ?? null);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'WhatsApp support number saved successfully.',
+                'data' => ['whatsapp_support_number' => $number],
+            ]);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+        }
+    }
+
     public function update(Request $request): JsonResponse
     {
         $validated = $request->validate([

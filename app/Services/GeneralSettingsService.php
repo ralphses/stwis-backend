@@ -32,6 +32,26 @@ class GeneralSettingsService
         return $this->normalizeWhatsappNumber($stored ?: (string) config('services.whatsapp.order_number', env('WHATSAPP_ORDER_NUMBER', '')));
     }
 
+    public function getWhatsappSupportNumber(): ?string
+    {
+        $stored = GeneralSettings::query()->first()?->whatsapp_support_number;
+        return $this->normalizeWhatsappNumber($stored);
+    }
+
+    public function saveWhatsappSupportNumber(?string $number): ?string
+    {
+        $normalized = $this->normalizeWhatsappNumber($number);
+        if (filled($number) && !$normalized) {
+            throw new \InvalidArgumentException('Enter a valid Nigerian WhatsApp number, for example +234 803 771 9922.');
+        }
+
+        $settings = GeneralSettings::query()->first() ?? new GeneralSettings();
+        $settings->whatsapp_support_number = $normalized;
+        $settings->save();
+
+        return $normalized;
+    }
+
     public function getPaymentChannels(): array
     {
         $settings = GeneralSettings::query()->first();
